@@ -5,14 +5,15 @@ RUN npm ci --no-audit --no-fund
 COPY web/index.html web/main.jsx web/style.css web/favicon.ico ./
 RUN npm run build
 
-FROM rust:1.99-bookworm AS backend
+FROM rust:1.99-alpine AS backend
 WORKDIR /src
+RUN apk add --no-cache build-base
 COPY Cargo.toml Cargo.lock config.example.toml ./
 COPY src ./src
 COPY --from=frontend /web/dist ./web/dist
 RUN cargo build --locked --release
 
-FROM debian:bookworm-slim
+FROM alpine:3.24
 WORKDIR /app
 RUN mkdir -p /config
 COPY --from=backend /src/target/release/ddns-rs /app/ddns-rs
