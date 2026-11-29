@@ -8,7 +8,8 @@ mod panel;
 use std::{
     env,
     future::IntoFuture,
-    net::{Ipv4Addr, SocketAddr},
+    io::IsTerminal,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
     process::ExitCode,
     sync::Arc,
@@ -29,7 +30,7 @@ use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
 use tokio::{
     net::{TcpListener, TcpStream},
-    sync::{Mutex, mpsc, oneshot, watch},
+    sync::{Mutex, Semaphore, mpsc, oneshot, watch},
     time::Instant,
 };
 use tokio_util::task::TaskTracker;
@@ -40,6 +41,7 @@ use ddns::{Ddns, Outcome};
 use logging::Level::{Error, Info, Warn};
 
 const MAX_CONCURRENT_RECORDS: usize = 4;
+const MAX_PENDING_ADMIN_CHECKS: usize = 16;
 
 struct App {
     ddns: watch::Sender<Arc<Ddns>>,
@@ -47,6 +49,7 @@ struct App {
     settings_write: Mutex<()>,
     tasks: TaskTracker,
     admin_auth: Arc<Mutex<AdminAuth>>,
+    admin_checks: Arc<Semaphore>,
     status: Mutex<Status>,
     config_path: PathBuf,
     key_path: PathBuf,
@@ -352,6 +355,10 @@ async fn run() -> Result<()> {
     );
     match command {
         Some("set-admin") => {
+            anyhow::ensure!(
+                std::io::stdout().is_terminal(),
+                "请在交互式终端运行 set-admin"
+            );
             let token = credentials::set_admin(&path)?;
             println!("管理员密钥（仅显示一次，请保存）: {token}");
             return Ok(());
@@ -364,10 +371,7 @@ async fn run() -> Result<()> {
         _ => {}
     }
 
-    let (mut config, initial_admin_token) = credentials::initialize(&path)?;
-    if let Some(token) = initial_admin_token {
-        println!("管理员密钥（仅显示一次，请保存）: {token}");
-    }
+    let mut config = credentials::load_for_startup(&path)?;
     let cloudflare_token = if config.cloudflare_ready() {
         Some(credentials::decrypt_cloudflare(
             &config.cloudflare_token,
@@ -401,6 +405,7 @@ async fn run() -> Result<()> {
     let (listener_updates, pending_listeners) = mpsc::unbounded_channel();
     let app = Arc::new(App {
         admin_auth: Arc::new(Mutex::new(AdminAuth::new(admin_hash))),
+        admin_checks: Arc::new(Semaphore::new(MAX_PENDING_ADMIN_CHECKS)),
         ddns,
         listener: listener_updates,
         settings_write: Mutex::new(()),
@@ -837,9 +842,17 @@ async fn require_admin(State(app): State<Arc<App>>, mut request: Request, next: 
     let Some(token) = admin_token(request.headers()) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
+    let source = admin_client_ip(&app, &request);
+    let Ok(permit) = Arc::clone(&app.admin_checks).try_acquire_owned() else {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    };
     let token = token.to_owned();
     let mut auth = Arc::clone(&app.admin_auth).lock_owned().await;
-    let verified = tokio::task::spawn_blocking(move || auth.verify(&token)).await;
+    let verified = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        auth.verify(&token, source)
+    })
+    .await;
     let admin = match verified {
         Ok(Ok(hash)) => AuthenticatedAdmin(hash),
         Ok(Err(Rejection::Cooldown(remaining))) => {
@@ -855,6 +868,25 @@ async fn require_admin(State(app): State<Arc<App>>, mut request: Request, next: 
     };
     request.extensions_mut().insert(admin);
     next.run(request).await
+}
+
+fn admin_client_ip(app: &App, request: &Request) -> Option<IpAddr> {
+    let ConnectInfo(peer) = request.extensions().get::<ConnectInfo<PanelPeer>>()?;
+    let ddns = app.ddns.borrow();
+    let config = ddns.config();
+    // A proxy must overwrite this header. Only explicitly trusted peers may supply it.
+    if config.trusted_proxies.is_empty()
+        || peer.listener != config.bind()
+        || !config.trusts_peer(peer.remote.ip())
+    {
+        return None;
+    }
+    let mut values = request.headers().get_all("x-real-ip").iter();
+    let ip = values.next()?.to_str().ok()?.parse::<IpAddr>().ok()?;
+    if values.next().is_some() {
+        return None;
+    }
+    Some(ip.to_canonical())
 }
 
 fn admin_token(headers: &HeaderMap) -> Option<&str> {

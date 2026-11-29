@@ -47,18 +47,15 @@ pub fn rotate_admin(
     Ok(Some((token, stored)))
 }
 
-pub fn initialize(path: &Path) -> Result<(Config, Option<String>)> {
+pub fn load_for_startup(path: &Path) -> Result<Config> {
     let _lock = lock_configuration(path)?;
     let mut config = Config::read_or_create(path)?;
     config.validate()?;
-    let token = if config.admin_token.is_empty() {
-        let (token, hash) = generate_admin(path)?;
-        config.admin_token = hash;
-        Some(token)
-    } else {
-        None
-    };
-    Ok((config, token))
+    ensure!(
+        !config.admin_token.is_empty(),
+        "请先在交互式终端运行 set-admin 初始化管理员密钥"
+    );
+    Ok(config)
 }
 
 fn generate_admin(path: &Path) -> Result<(String, String)> {
@@ -298,4 +295,23 @@ fn random_bytes<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("无法获取系统随机数据"))?;
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{load_for_startup, set_admin, verify_admin};
+    use crate::config::Config;
+
+    #[test]
+    fn startup_requires_explicit_admin_initialization() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("config.toml");
+
+        assert!(load_for_startup(&path).is_err());
+        assert!(Config::read_or_create(&path)?.admin_token.is_empty());
+
+        let token = set_admin(&path)?;
+        assert!(verify_admin(&load_for_startup(&path)?.admin_token, &token));
+        Ok(())
+    }
 }
