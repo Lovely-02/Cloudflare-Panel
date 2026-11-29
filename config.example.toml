@@ -1,0 +1,12 @@
+# 首次启动生成管理员密钥。登录面板后填写 域名和 Cloudflare Token。
+admin_token = ""
+cloudflare_token = ""
+
+host = "127.0.0.1"
+port = 9876
+trusted_proxies = []
+domains = []
+interval_seconds = 300
+
+# 固定首选 https://apii.521002.xyz/ip 失败后，按此顺序尝试。
+ip_urls = ["https://api.ipify.org", "https://ipv4.icanhazip.com"]

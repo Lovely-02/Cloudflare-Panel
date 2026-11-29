@@ -1,0 +1,13 @@
+**
+!Cargo.toml
+!Cargo.lock
+!config.example.toml
+!src/
+!src/*.rs
+!web/
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/main.jsx
+!web/style.css
+!web/favicon.ico

@@ -1,0 +1,11 @@
+/target
+
+/config.toml
+/config/
+/data/
+/web/node_modules/
+/web/dist/
+
+/config.key
+/config.toml.lock
+/keys/

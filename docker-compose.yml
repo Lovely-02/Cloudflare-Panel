@@ -1,0 +1,8 @@
+services:
+  ddns-rs:
+    image: ghcr.io/lovely-02/ddns-rs:latest
+    container_name: ddns-rs
+    network_mode: host
+    restart: always
+    volumes:
+      - ./data:/config
