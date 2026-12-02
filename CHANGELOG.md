@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.0](https://github.com/Lovely-02/ddns-rs/compare/v0.0.3...v0.1.0) (2026-12-02)
+
+
+### ✨ 新功能
+
+* 扩展 Cloudflare 管理面板 ([0267897](https://github.com/Lovely-02/ddns-rs/commit/026789753ae37d399cf80491c64ee004b9f6719a))
+
+
+### 🐛 Bug 修复
+
+* 修复管理员密钥泄露和全局登录冷却 ([7ba0fdd](https://github.com/Lovely-02/ddns-rs/commit/7ba0fdd6767c0a5ad9a896299d6a71fb54d9165c))
+
+
+### ♻️ 重构
+
+* 重构ui ([bb6c14e](https://github.com/Lovely-02/ddns-rs/commit/bb6c14e769efd6a829d0495969c69f7457bdc81f))
+
 ## [0.0.3](https://github.com/Lovely-02/ddns-rs/compare/v0.0.2...v0.0.3) (2026-11-29)
 
 
