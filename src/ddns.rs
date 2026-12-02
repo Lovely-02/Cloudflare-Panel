@@ -1,11 +1,11 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     net::{IpAddr, Ipv4Addr},
     time::Duration,
 };
 
 use anyhow::{Context, Result, ensure};
-use reqwest::{Client, RequestBuilder, Url, redirect::Policy};
+use reqwest::{Client, Method, RequestBuilder, Url, multipart, redirect::Policy};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
@@ -68,6 +68,8 @@ struct ApiError {
 #[derive(Deserialize)]
 struct Page {
     cursor: Option<String>,
+    total_count: Option<usize>,
+    per_page: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +81,11 @@ struct Zone {
 struct Record {
     id: String,
     content: Ipv4Addr,
+}
+
+#[derive(Deserialize)]
+struct ZoneAccount {
+    account: Zone,
 }
 
 impl Ddns {
@@ -267,10 +274,7 @@ impl Ddns {
             [record] if record.content == ip => Ok(Outcome::Unchanged),
             [record] => {
                 ensure!(valid_id(&record.id), "Cloudflare 返回无效记录 ID");
-                let mut url = setup.records_url.clone();
-                url.path_segments_mut()
-                    .map_err(|()| anyhow::anyhow!("记录 API URL 无效"))?
-                    .push(&record.id);
+                let url = self.dns_url(Some(&record.id))?;
                 self.request::<Value>(self.cloudflare.patch(url).json(&json!({ "content": ip })))
                     .await
                     .context("更新 A 记录失败")?;
@@ -278,6 +282,228 @@ impl Ddns {
             }
             _ => anyhow::bail!("存在多条同名 A 记录，无法确定应更新哪一条"),
         }
+    }
+
+    fn dns_url(&self, suffix: Option<&str>) -> Result<Url> {
+        let setup = self.setup.as_ref().context("Cloudflare 尚未配置")?;
+        let mut url = setup.records_url.clone();
+        if let Some(suffix) = suffix {
+            url.path_segments_mut()
+                .map_err(|()| anyhow::anyhow!("记录 API URL 无效"))?
+                .push(suffix);
+        }
+        Ok(url)
+    }
+
+    pub async fn dns_records(&self) -> Result<Vec<Value>> {
+        let url = self.dns_url(None)?;
+        let mut records = Vec::new();
+        let mut seen = HashSet::new();
+        let mut cursor = String::new();
+        loop {
+            let response = self
+                .request::<Vec<Value>>(
+                    self.cloudflare
+                        .get(url.clone())
+                        .query(&[("per_page", "1000"), ("cursor", &cursor)]),
+                )
+                .await?;
+            records.extend(response.result.context("Cloudflare 缺少记录列表")?);
+            let Some(next) = response
+                .result_info
+                .and_then(|info| info.cursor)
+                .filter(|next| !next.is_empty())
+            else {
+                return Ok(records);
+            };
+            ensure!(seen.insert(next.clone()), "Cloudflare 返回重复的分页游标");
+            cursor = next;
+        }
+    }
+
+    pub async fn dns_usage(&self) -> Result<Option<Value>> {
+        let request = self.cloudflare.get(self.dns_url(Some("usage"))?);
+        Ok(self.request::<Value>(request).await?.result)
+    }
+
+    pub async fn write_dns_record(
+        &self,
+        method: Method,
+        suffix: Option<&str>,
+        payload: &Value,
+    ) -> Result<Value> {
+        let request = self
+            .cloudflare
+            .request(method, self.dns_url(suffix)?)
+            .json(payload);
+        Ok(self
+            .request::<Value>(request)
+            .await?
+            .result
+            .unwrap_or(Value::Null))
+    }
+
+    pub async fn import_dns(&self, bytes: Vec<u8>, proxied: Option<bool>) -> Result<Value> {
+        let file = multipart::Part::bytes(bytes).file_name("dns.zone");
+        let mut form = multipart::Form::new().part("file", file);
+        if let Some(proxied) = proxied {
+            form = form.text("proxied", proxied.to_string());
+        }
+        let request = self
+            .cloudflare
+            .post(self.dns_url(Some("import"))?)
+            .multipart(form);
+        self.request::<Value>(request)
+            .await?
+            .result
+            .context("Cloudflare 缺少导入结果")
+    }
+
+    pub async fn export_dns(&self) -> Result<String> {
+        let url = self.dns_url(Some("export"))?;
+        let setup = self.setup.as_ref().context("Cloudflare 尚未配置")?;
+        let response = self
+            .cloudflare
+            .get(url)
+            .bearer_auth(&setup.token)
+            .send()
+            .await
+            .map_err(|_| anyhow::anyhow!("无法连接 Cloudflare API"))?;
+        let status = response.status();
+        ensure!(status.is_success(), "{}", cloudflare_error(status, &[]));
+        response
+            .text()
+            .await
+            .context("读取 Cloudflare 区域文件失败")
+    }
+
+    pub async fn tunnel_account(&self) -> Result<String> {
+        let setup = self.setup.as_ref().context("Cloudflare 尚未配置")?;
+        let url = format!(
+            "https://api.cloudflare.com/client/v4/zones/{}",
+            setup.zone_id
+        );
+        let zone = self
+            .request::<ZoneAccount>(self.cloudflare.get(url))
+            .await
+            .context("无法读取 Zone 所属账户，请检查 Zone 读取权限")?
+            .result
+            .context("Cloudflare 缺少 Zone 账户信息")?;
+        ensure!(valid_id(&zone.account.id), "Cloudflare 返回无效的账户 ID");
+        Ok(zone.account.id)
+    }
+
+    pub async fn tunnels(&self, account: &str) -> Result<Vec<Value>> {
+        let url = Self::tunnel_url(account, &[])?;
+        let mut tunnels = Vec::new();
+        let mut page = 1u32;
+        let page_size = 100u32;
+        loop {
+            let request = self.cloudflare.get(url.clone()).query(&[
+                ("is_deleted", "false"),
+                ("per_page", &page_size.to_string()),
+                ("page", &page.to_string()),
+            ]);
+            let response = self.request::<Vec<Value>>(request).await?;
+            let batch = response.result.context("Cloudflare 缺少隧道列表")?;
+            let count = batch.len();
+            tunnels.extend(batch);
+            let info = response.result_info;
+            let per_page = info
+                .as_ref()
+                .and_then(|info| info.per_page)
+                .unwrap_or(page_size);
+            let reached_end = info
+                .and_then(|info| info.total_count)
+                .map_or(count < per_page as usize, |total| tunnels.len() >= total);
+            if count == 0 || reached_end {
+                return Ok(tunnels);
+            }
+            page += 1;
+        }
+    }
+
+    pub async fn tunnel_action(
+        &self,
+        account: &str,
+        method: Method,
+        path: &[&str],
+        payload: Option<Value>,
+    ) -> Result<Value> {
+        let mut request = self
+            .cloudflare
+            .request(method, Self::tunnel_url(account, path)?);
+        if let Some(payload) = payload {
+            request = request.json(&payload);
+        }
+        let response = self.request::<Value>(request).await?;
+        Ok(response.result.unwrap_or(Value::Null))
+    }
+
+    fn tunnel_url(account: &str, path: &[&str]) -> Result<Url> {
+        ensure!(valid_id(account), "账户 ID 无效");
+        let mut url = Url::parse(&format!(
+            "https://api.cloudflare.com/client/v4/accounts/{account}/cfd_tunnel"
+        ))?;
+        url.path_segments_mut()
+            .map_err(|()| anyhow::anyhow!("隧道 API URL 无效"))?
+            .extend(path);
+        Ok(url)
+    }
+
+    pub async fn cloudflare_request(
+        &self,
+        method: Method,
+        scope: &str,
+        id: &str,
+        path: &str,
+        query: &str,
+        payload: Option<Value>,
+    ) -> Result<(u16, Value)> {
+        let setup = self.setup.as_ref().context("Cloudflare 尚未配置")?;
+        ensure!(valid_id(id), "Cloudflare 资源 ID 无效");
+        let mut url = Url::parse(&format!(
+            "https://api.cloudflare.com/client/v4/{scope}/{id}"
+        ))?;
+        if !path.is_empty() {
+            url.path_segments_mut()
+                .map_err(|()| anyhow::anyhow!("Cloudflare API URL 无效"))?
+                .extend(path.split('/'));
+        }
+        if !query.is_empty() {
+            url.set_query(Some(query));
+        }
+        let mut request = self
+            .cloudflare
+            .request(method, url)
+            .bearer_auth(&setup.token);
+        if let Some(payload) = payload {
+            request = request.json(&payload);
+        }
+        let mut response = request
+            .send()
+            .await
+            .map_err(|_| anyhow::anyhow!("无法连接 Cloudflare API"))?;
+        let status = response.status().as_u16();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(reqwest::Error::without_url)?
+        {
+            ensure!(
+                bytes.len() + chunk.len() <= 4 * 1024 * 1024,
+                "Cloudflare 响应超过 4 MiB，请缩小查询范围或使用分页"
+            );
+            bytes.extend_from_slice(&chunk);
+        }
+        let body = if bytes.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()))
+        };
+        Ok((status, body))
     }
 
     async fn request<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<Envelope<T>> {

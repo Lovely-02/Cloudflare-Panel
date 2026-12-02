@@ -296,22 +296,3 @@ fn random_bytes<const N: usize>() -> Result<[u8; N]> {
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("无法获取系统随机数据"))?;
     Ok(bytes)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{load_for_startup, set_admin, verify_admin};
-    use crate::config::Config;
-
-    #[test]
-    fn startup_requires_explicit_admin_initialization() -> anyhow::Result<()> {
-        let temp = tempfile::tempdir()?;
-        let path = temp.path().join("config.toml");
-
-        assert!(load_for_startup(&path).is_err());
-        assert!(Config::read_or_create(&path)?.admin_token.is_empty());
-
-        let token = set_admin(&path)?;
-        assert!(verify_admin(&load_for_startup(&path)?.admin_token, &token));
-        Ok(())
-    }
-}

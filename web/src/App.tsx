@@ -1,27 +1,34 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowRight, Cloud, ExternalLink } from 'lucide-react';
 import { AmbientBackground } from './components/Ambient';
 import { Login } from './components/Login';
 import { Shell } from './components/Shell';
-import { ToastViewport } from './components/UI';
+import { ConfirmProvider, Modal, PageHeading, ToastViewport } from './components/UI';
 import { Overview } from './pages/Overview';
 import { Records } from './pages/Records';
 import { CloudflareSetup, Settings } from './pages/Settings';
 import { Security } from './pages/Security';
+import { CloudDns } from './pages/CloudDns';
+import { CloudflareConsole } from './pages/CloudflareConsole';
+import { CustomHostnames } from './pages/CustomHostnames';
+import { PrivateRoutes } from './pages/PrivateRoutes';
+import { TunnelRoutes } from './pages/TunnelRoutes';
+import { Tunnels } from './pages/Tunnels';
 import { fetchStatus, requestSync, rotateAdminToken } from './lib/api';
 import { serviceState } from './lib/utils';
 import type { DdnsStatus, PageId, Theme, ToastItem, ToastTone } from './types';
 
-interface Session {
-  controller: AbortController;
-  refresh: () => Promise<void>;
-  rotating: boolean;
+interface Session { controller: AbortController; refresh: () => Promise<void>; rotating: boolean }
+const pageIds: PageId[] = ['overview', 'sync', 'dns', 'tunnels', 'hostnames', 'api', 'settings', 'security'];
+function pageFromHash(): PageId {
+  const value = window.location.hash.replace(/^#\/?/u, '') as PageId;
+  return pageIds.includes(value) ? value : 'overview';
 }
-
 function initialTheme(): Theme {
   try { const saved = localStorage.getItem('ddns-theme'); if (saved === 'dark' || saved === 'light') return saved; } catch { /* Storage is optional. */ }
-  return 'dark';
+  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 }
 
 export default function App() {
@@ -30,21 +37,31 @@ export default function App() {
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [status, setStatus] = useState<DdnsStatus | null>(null);
-  const [activePage, setActivePage] = useState<PageId>('overview');
+  const [activePage, setActivePage] = useState<PageId>(pageFromHash);
   const [connectionError, setConnectionError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [settingsRevision, setSettingsRevision] = useState(0);
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const [pendingPage, setPendingPage] = useState<PageId | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const session = useRef<Session | null>(null);
   const toastId = useRef(0);
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#080b14' : '#e9edf5');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#111318' : '#f5f6f8');
     try { localStorage.setItem('ddns-theme', theme); } catch { /* Storage is optional. */ }
   }, [theme]);
+
+  useEffect(() => {
+    const followLocation = () => setActivePage(pageFromHash());
+    window.addEventListener('hashchange', followLocation);
+    window.addEventListener('popstate', followLocation);
+    if (!window.location.hash) window.history.replaceState(null, '', '#overview');
+    return () => { window.removeEventListener('hashchange', followLocation); window.removeEventListener('popstate', followLocation); };
+  }, []);
 
   const notify = useCallback((tone: ToastTone, title: string, description?: string) => {
     const id = ++toastId.current;
@@ -52,7 +69,6 @@ export default function App() {
     window.setTimeout(() => setToasts(current => current.filter(toast => toast.id !== id)), tone === 'error' ? 6500 : 4200);
   }, []);
   const dismissToast = useCallback((id: number) => setToasts(current => current.filter(toast => toast.id !== id)), []);
-
   const toggleTheme = useCallback(() => {
     const apply = () => flushSync(() => setTheme(current => current === 'dark' ? 'light' : 'dark'));
     const doc = document as Document & { startViewTransition?: (callback: () => void) => void };
@@ -67,14 +83,13 @@ export default function App() {
       if (response.status === 429) { const retry = Number(response.headers.get('Retry-After')); setLoginError(retry > 0 ? `尝试次数过多，请在 ${retry} 秒后重试。` : '尝试次数过多，请稍后重试。'); return; }
       if (response.status === 401) { setLoginError('管理员密钥不正确，请重新输入。'); return; }
       if (!response.ok) throw new Error('status');
-      setStatus(await response.json() as DdnsStatus); setAdminToken(token); setActivePage('overview');
-    } catch { setLoginError('无法连接管理服务，请稍后重试。'); }
+      setStatus(await response.json() as DdnsStatus); setAdminToken(token); setActivePage(pageFromHash());
+    } catch { setLoginError('无法连接管理服务，请检查服务状态后重试。'); }
     finally { setLoginBusy(false); }
   };
-
   const logout = useCallback(() => {
     session.current?.controller.abort(); session.current = null;
-    setAdminToken(null); setStatus(null); setSubmitting(false); setConnectionError(''); setSetupOpen(false); setLoginError(''); setToasts([]);
+    setAdminToken(null); setStatus(null); setSubmitting(false); setConnectionError(''); setSetupOpen(false); setLoginError(''); setToasts([]); setSettingsDirty(false); setPendingPage(null);
   }, []);
   const expireSession = useCallback(() => {
     if (session.current?.rotating) return;
@@ -105,10 +120,9 @@ export default function App() {
       return pending;
     };
     session.current = { controller, refresh, rotating: false };
-    timer = window.setTimeout(refresh, 4000);
+    void refresh();
     return () => { controller.abort(); if (timer) clearTimeout(timer); if (session.current?.controller === controller) session.current = null; };
   }, [adminToken, expireSession]);
-
   const refresh = useCallback(async () => { await session.current?.refresh(); }, []);
 
   const sync = useCallback(async () => {
@@ -150,7 +164,7 @@ export default function App() {
       active.controller.abort(); setSubmitting(false); setConnectionError(''); setAdminToken(token);
       return token;
     } catch (reason) {
-      if (reason instanceof TypeError) throw new Error('未收到更换结果。若旧密钥已失效，请使用 ddns-rs set-admin 重置后重启。');
+      if (reason instanceof TypeError) throw new Error('未收到更换结果。若旧密钥已失效，请使用 cloudflare-panel set-admin 重置后重启。');
       throw reason;
     } finally { active.rotating = false; setRotating(false); }
   }, [adminToken, logout]);
@@ -158,21 +172,51 @@ export default function App() {
   const state = serviceState(status, connectionError);
   const syncing = submitting || !!status?.running;
   const canSync = !!status?.cloudflare_configured && !connectionError && !syncing;
-  const navigate = useCallback((page: PageId) => { setActivePage(page); }, []);
+  const navigate = useCallback((page: PageId) => {
+    if (activePage === 'settings' && settingsDirty && page !== 'settings') { setPendingPage(page); return; }
+    setActivePage(page);
+    if (window.location.hash !== `#${page}`) window.history.pushState(null, '', `#${page}`);
+  }, [activePage, settingsDirty]);
+  const confirmNavigation = () => {
+    if (!pendingPage) return;
+    const target = pendingPage;
+    setSettingsDirty(false); setPendingPage(null); setActivePage(target);
+    window.history.pushState(null, '', `#${target}`);
+  };
+  const openSetup = useCallback(() => setSetupOpen(true), []);
 
-  return <>
+  const cloudflarePage = (content: React.ReactNode) => status?.cloudflare_configured ? content : <SetupRequired loading={!status} onSetup={openSetup} />;
+  let page: React.ReactNode;
+  if (activePage === 'overview') page = <Overview status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onNavigate={navigate} onSetup={openSetup} notifyCopy={message => notify('success', message)} />;
+  else if (activePage === 'sync') page = <Records status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onSetup={openSetup} notify={(title, description) => notify('success', title, description)} />;
+  else if (activePage === 'settings') page = <Settings key={settingsRevision} adminToken={adminToken ?? ''} status={status} onUnauthorized={expireSession} onSaved={refresh} onSetup={openSetup} notify={notify} onDirtyChange={setSettingsDirty} />;
+  else if (activePage === 'security') page = <Security rotating={rotating} onRotate={rotate} notify={notify} />;
+  else if (activePage === 'dns') page = <ResourcePage title="DNS 记录" description="查看、筛选并编辑当前 Zone 中的 Cloudflare 解析记录。">{cloudflarePage(<CloudDns token={adminToken ?? ''} onUnauthorized={expireSession} />)}</ResourcePage>;
+  else if (activePage === 'tunnels') page = <TunnelWorkspace token={adminToken ?? ''} configured={!!status?.cloudflare_configured} loading={!status} onSetup={openSetup} onUnauthorized={expireSession} />;
+  else if (activePage === 'hostnames') page = <ResourcePage title="自定义主机名" description="管理 SaaS 主机名、证书验证状态与回退源。">{cloudflarePage(<CustomHostnames token={adminToken ?? ''} onUnauthorized={expireSession} />)}</ResourcePage>;
+  else page = <ResourcePage title="Cloudflare API" description="面向高级用户的受限接口控制台，变更请求会直接提交至 Cloudflare。" actions={<a className="button button-secondary" href="https://developers.cloudflare.com/api/" target="_blank" rel="noreferrer">API 文档<ExternalLink size={15} /></a>}>{cloudflarePage(<CloudflareConsole token={adminToken ?? ''} initial={null} onUnauthorized={expireSession} />)}</ResourcePage>;
+
+  return <ConfirmProvider>
     <AmbientBackground />
     {adminToken ? <Shell activePage={activePage} onNavigate={navigate} theme={theme} onTheme={toggleTheme} onLogout={logout} onSync={sync} onRefresh={refresh} status={status} state={state} canSync={canSync} syncing={syncing}>
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div key={activePage} className="page-transition" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.16 }}>
-          {activePage === 'overview' && <Overview status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onNavigate={navigate} onSetup={() => setSetupOpen(true)} notifyCopy={message => notify('success', message)} />}
-          {activePage === 'records' && <Records status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onSetup={() => setSetupOpen(true)} notify={(title, description) => notify('success', title, description)} />}
-          {activePage === 'settings' && <Settings key={settingsRevision} adminToken={adminToken} status={status} onUnauthorized={expireSession} onSaved={refresh} onSetup={() => setSetupOpen(true)} notify={notify} />}
-          {activePage === 'security' && <Security rotating={rotating} onRotate={rotate} notify={notify} />}
-        </motion.div>
-      </AnimatePresence>
-      <CloudflareSetup open={setupOpen} onClose={() => setSetupOpen(false)} adminToken={adminToken} status={status} onSaved={() => { notify('success', 'Cloudflare 已连接', 'DDNS 配置已保存，同步服务已启动。'); setSettingsRevision(value => value + 1); void refresh(); }} onUnauthorized={expireSession} />
+      <AnimatePresence mode="wait" initial={false}><motion.div key={activePage} className="page-transition" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }}>{page}</motion.div></AnimatePresence>
+      <CloudflareSetup open={setupOpen} onClose={() => setSetupOpen(false)} adminToken={adminToken} status={status} onSaved={() => { notify('success', 'Cloudflare 已连接', '配置已保存，同步服务已启动。'); setSettingsRevision(value => value + 1); void refresh(); }} onUnauthorized={expireSession} />
+      <Modal open={pendingPage !== null} onClose={() => setPendingPage(null)} title="放弃未保存的修改？" description="当前设置尚未应用，离开后这些修改将丢失。" footer={<><button className="button button-secondary" onClick={() => setPendingPage(null)}>继续编辑</button><button className="button button-danger" onClick={confirmNavigation}>放弃并离开</button></>}><p className="confirm-detail">如需保留修改，请返回设置页并点击“保存并应用”。</p></Modal>
     </Shell> : <Login busy={loginBusy} error={loginError} theme={theme} onTheme={toggleTheme} onLogin={login} />}
     <ToastViewport toasts={toasts} dismiss={dismissToast} />
-  </>;
+  </ConfirmProvider>;
+}
+
+function ResourcePage({ title, description, actions, children }: { title: string; description: string; actions?: React.ReactNode; children: React.ReactNode }) {
+  return <main className="page"><PageHeading title={title} description={description} actions={actions} />{children}</main>;
+}
+function SetupRequired({ loading, onSetup }: { loading: boolean; onSetup: () => void }) {
+  return <section className="panel setup-required"><span className="empty-icon"><Cloud size={25} /></span><h2>{loading ? '正在读取 Cloudflare 配置' : '连接 Cloudflare 后继续'}</h2><p>{loading ? '正在与服务建立连接…' : '此功能需要一个具有目标 Zone 读取和 DNS 编辑权限的 API Token。'}</p>{!loading && <button className="button button-primary" onClick={onSetup}>配置 Cloudflare<ArrowRight size={16} /></button>}</section>;
+}
+function TunnelWorkspace({ token, configured, loading, onSetup, onUnauthorized }: { token: string; configured: boolean; loading: boolean; onSetup: () => void; onUnauthorized: () => void }) {
+  const [selected, setSelected] = useState<{ id: string; name: string; mode: 'public' | 'private' } | null>(null);
+  const Routes = selected?.mode === 'private' ? PrivateRoutes : TunnelRoutes;
+  return <ResourcePage title={selected ? selected.name : 'Cloudflare 隧道'} description={selected ? '配置此隧道的访问路由与源站服务。' : '创建连接器，并管理公开主机名与私有网络路由。'}>
+    {!configured ? <SetupRequired loading={loading} onSetup={onSetup} /> : selected ? <Routes key={selected.id} token={token} tunnel={selected} onBack={() => setSelected(null)} onUnauthorized={onUnauthorized} /> : <Tunnels token={token} onUnauthorized={onUnauthorized} onConfigure={(tunnel, mode) => setSelected({ ...tunnel, mode })} />}
+  </ResourcePage>;
 }

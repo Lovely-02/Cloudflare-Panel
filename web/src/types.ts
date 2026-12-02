@@ -1,4 +1,4 @@
-export type PageId = 'overview' | 'records' | 'settings' | 'security';
+export type PageId = 'overview' | 'sync' | 'dns' | 'tunnels' | 'hostnames' | 'api' | 'settings' | 'security';
 export type Theme = 'dark' | 'light';
 export type RecordOutcome = 'created' | 'updated' | 'unchanged';
 

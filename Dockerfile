@@ -17,7 +17,7 @@ RUN cargo build --locked --release
 FROM alpine:3.24
 WORKDIR /app
 RUN mkdir -p /config
-COPY --from=backend /src/target/release/ddns-rs /app/ddns-rs
+COPY --from=backend /src/target/release/cloudflare-panel /app/cloudflare-panel
 EXPOSE 9876
-ENTRYPOINT ["/app/ddns-rs"]
+ENTRYPOINT ["/app/cloudflare-panel"]
 CMD ["/config/config.toml", "/config/cloudflare.key"]

@@ -1,9 +1,12 @@
 mod admin_auth;
+mod cloudflare_api;
 mod config;
 mod credentials;
 mod ddns;
+mod dns_api;
 mod logging;
 mod panel;
+mod tunnel_api;
 
 use std::{
     env,
@@ -351,7 +354,7 @@ async fn run() -> Result<()> {
         .map_or_else(|| path.with_extension("key"), PathBuf::from);
     anyhow::ensure!(
         args.next().is_none(),
-        "用法: ddns-rs [set-admin|set-cloudflare] [config.toml] [cloudflare.key]"
+        "用法: cloudflare-panel [set-admin|set-cloudflare] [config.toml] [cloudflare.key]"
     );
     match command {
         Some("set-admin") => {
@@ -416,7 +419,10 @@ async fn run() -> Result<()> {
     });
     let listener = TcpListener::bind(address).await?;
     Info.log(format_args!("----^_^----"));
-    Info.log(format_args!("ddns-rs {}", env!("CARGO_PKG_VERSION")));
+    Info.log(format_args!(
+        "Cloudflare-Panel {}",
+        env!("CARGO_PKG_VERSION")
+    ));
     Info.log(format_args!("✅应用启动成功！"));
     let listen = listener.local_addr()?;
     if listen.ip().is_loopback() {
@@ -434,6 +440,9 @@ async fn run() -> Result<()> {
     let worker = tokio::spawn(Arc::clone(&app).schedule(updates));
 
     let api = Router::new()
+        .merge(dns_api::routes())
+        .merge(cloudflare_api::routes())
+        .merge(tunnel_api::routes())
         .route("/api/status", get(status_endpoint))
         .route("/api/sync", post(sync_endpoint))
         .route(

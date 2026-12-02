@@ -1,5 +1,5 @@
 [package]
-name = "ddns-rs"
+name = "cloudflare-panel"
 version = "0.0.3"
 edition = "2024"
 
@@ -14,7 +14,7 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 getrandom = "0.3"
 ipnet = { version = "2.12.2", features = ["serde"] }
 mime_guess = "2.0.5"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart"] }
 rpassword = "7.5.5"
 rust-embed = { version = "8.14.0", features = ["debug-embed"] }
 serde = { version = "1.0.229", features = ["derive"] }

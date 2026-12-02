@@ -237,6 +237,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "cloudflare-panel"
+version = "0.0.3"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "axum",
+ "base64 0.22.1",
+ "chacha20poly1305",
+ "chrono",
+ "futures-util",
+ "getrandom 0.3.4",
+ "ipnet",
+ "mime_guess",
+ "reqwest",
+ "rpassword",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "toml_edit",
+]
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -299,34 +327,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "261af4dc7a06ea8a527a8717d8cbba3417530d6ea14e1edb3de6b67806be474f"
 dependencies = [
  "cmov",
-]
-
-[[package]]
-name = "ddns-rs"
-version = "0.0.3"
-dependencies = [
- "anyhow",
- "argon2",
- "axum",
- "base64 0.22.1",
- "chacha20poly1305",
- "chrono",
- "futures-util",
- "getrandom 0.3.4",
- "ipnet",
- "mime_guess",
- "reqwest",
- "rpassword",
- "rust-embed",
- "serde",
- "serde_json",
- "sha2",
- "subtle",
- "tempfile",
- "tokio",
- "tokio-util",
- "toml",
- "toml_edit",
 ]
 
 [[package]]
@@ -1053,6 +1053,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "futures-core",
+ "futures-util",
  "http",
  "http-body",
  "http-body-util",
@@ -1061,6 +1062,7 @@ dependencies = [
  "hyper-util",
  "js-sys",
  "log",
+ "mime_guess",
  "percent-encoding",
  "pin-project-lite",
  "quinn",
