@@ -8,6 +8,8 @@
 !web/package.json
 !web/package-lock.json
 !web/index.html
-!web/main.jsx
-!web/style.css
+!web/tsconfig.json
+!web/vite.config.ts
+!web/src/
+!web/src/**
 !web/favicon.ico

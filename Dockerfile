@@ -2,7 +2,8 @@ FROM node:24-bookworm-slim AS frontend
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY web/index.html web/main.jsx web/style.css web/favicon.ico ./
+COPY web/index.html web/tsconfig.json web/vite.config.ts web/favicon.ico ./
+COPY web/src ./src
 RUN npm run build
 
 FROM rust:1.99-alpine AS backend

@@ -1,0 +1,54 @@
+export type PageId = 'overview' | 'records' | 'settings' | 'security';
+export type Theme = 'dark' | 'light';
+export type RecordOutcome = 'created' | 'updated' | 'unchanged';
+
+export interface DnsRecord {
+  name: string;
+  outcome: RecordOutcome | null;
+  error: string | null;
+}
+
+export interface DdnsStatus {
+  cloudflare_configured: boolean;
+  running: boolean;
+  checked_at: number | null;
+  ipv4: string | null;
+  error: string | null;
+  interval_seconds: number;
+  records: DnsRecord[];
+}
+
+export interface SettingsResponse {
+  host: string;
+  port: number;
+  interval_seconds: number;
+  domains: string[];
+  trusted_proxies: string[];
+  ip_urls: string[];
+  has_cloudflare_token: boolean;
+}
+
+export interface SettingsPayload {
+  host: string;
+  port: number;
+  interval_seconds: number;
+  domains: string[];
+  trusted_proxies: string[];
+  ip_urls: string[];
+  cloudflare_token: string;
+  clear_cloudflare_token: boolean;
+}
+
+export type ToastTone = 'success' | 'error' | 'info';
+export interface ToastItem {
+  id: number;
+  title: string;
+  description?: string;
+  tone: ToastTone;
+}
+
+export interface ServiceState {
+  label: string;
+  detail: string;
+  tone: 'healthy' | 'syncing' | 'warning' | 'idle' | 'offline';
+}
