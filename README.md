@@ -20,7 +20,7 @@ Cloudflare-Panel 是一个非官方的自托管 Cloudflare 管理面板。它内
 docker compose pull
 ```
 
-Compose 会拉取 `ghcr.io/lovely-02/ddns-rs:latest`，使用主机网络，并把配置和加密密钥保存在 Compose 文件旁边的 `./data` 目录中。目录不存在时，Compose 会自动创建。镜像支持 Linux amd64 和 arm64。
+Compose 会拉取 `ghcr.io/lovely-02/cloudflare-panel:latest`，使用主机网络，并把配置和加密密钥保存在 Compose 文件旁边的 `./data` 目录中。目录不存在时，Compose 会自动创建。镜像支持 Linux amd64 和 arm64。
 
 ### 📦 使用发布包
 

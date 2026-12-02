@@ -119,7 +119,7 @@ jobs:
           persist-credentials: false
       - name: 🏷️ 设置镜像名称
         id: image
-        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/cloudflare-panel" >> "$GITHUB_OUTPUT"
       - name: ⚙️ 配置 QEMU
         uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - name: ⚙️ 配置 Docker Buildx
