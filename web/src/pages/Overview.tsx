@@ -4,11 +4,8 @@ import type { DdnsStatus, PageId } from '../types';
 import { formatTime, intervalLabel, recordState, relativeTime, serviceState } from '../lib/utils';
 import { PageHeading, StatusPill } from '../components/UI';
 import { SyncButton } from '../components/Shell';
-import { SyncHistory } from '../components/SyncHistory';
 
 interface OverviewProps {
-  token: string;
-  onUnauthorized: () => void;
   status: DdnsStatus | null;
   connectionError: string;
   syncing: boolean;
@@ -18,7 +15,7 @@ interface OverviewProps {
   notifyCopy: (message: string) => void;
 }
 
-export function Overview({ token, onUnauthorized, status, connectionError, syncing, onSync, onNavigate, onSetup, notifyCopy }: OverviewProps) {
+export function Overview({ status, connectionError, syncing, onSync, onNavigate, onSetup, notifyCopy }: OverviewProps) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(timer); }, []);
   const state = serviceState(status, connectionError);
@@ -44,7 +41,7 @@ export function Overview({ token, onUnauthorized, status, connectionError, synci
     </section>
 
     <section className="metric-grid" aria-label="运行指标">
-      <Metric icon={Globe2} label="公网 IPv4" value={status?.ipv4 ?? '—'} detail={status?.ipv4 ? '当前公网出口地址' : '尚未获取地址'} mono />
+      <Metric icon={Globe2} label="受管域名" value={`${status?.records.length ?? 0} 个`} detail="自动维护的 A 记录" />
       <Metric icon={CheckCircle2} label="同步记录" value={`${healthy} / ${status?.records.length ?? 0}`} detail={healthy === (status?.records.length ?? 0) && healthy > 0 ? '全部记录正常' : '正常 / 全部记录'} />
       <Metric icon={Clock3} label="最近检测" value={status?.checked_at ? relativeTime(status.checked_at, now) : '尚未检测'} detail={formatTime(status?.checked_at ?? null)} />
       <Metric icon={RefreshCw} label="检测频率" value={intervalLabel(status?.interval_seconds ?? 300)} detail={nextCheck ? `下次 ${formatTime(nextCheck, false)}` : '等待首次检测'} />
@@ -68,7 +65,6 @@ export function Overview({ token, onUnauthorized, status, connectionError, synci
         <section className="panel quick-links"><header><h2>常用操作</h2></header><button onClick={() => onNavigate('dns')}><Globe2 size={17} /><span><strong>管理 DNS</strong><small>编辑 Cloudflare 解析记录</small></span><ArrowRight size={15} /></button><button onClick={() => onNavigate('settings')}><Settings2 size={17} /><span><strong>调整同步设置</strong><small>域名、频率与公网 IP 来源</small></span><ArrowRight size={15} /></button></section>
       </aside>
     </div>
-    <SyncHistory token={token} checkedAt={status?.checked_at ?? null} onUnauthorized={onUnauthorized} onViewAll={() => onNavigate('sync')} />
     <div className="overview-footnote"><ShieldCheck size={14} />凭据仅保存在本地服务中，面板不会展示已保存的 Cloudflare Token。</div>
   </main>;
 }

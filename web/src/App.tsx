@@ -211,7 +211,7 @@ export default function App() {
 
   const cloudflarePage = (content: React.ReactNode) => status?.cloudflare_configured ? content : <SetupRequired loading={!status} onSetup={openSetup} />;
   let page: React.ReactNode;
-  if (activePage === 'overview') page = <Overview token={sessionToken ?? ''} onUnauthorized={expireSession} status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onNavigate={navigate} onSetup={openSetup} notifyCopy={message => notify('success', message)} />;
+  if (activePage === 'overview') page = <Overview status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onNavigate={navigate} onSetup={openSetup} notifyCopy={message => notify('success', message)} />;
   else if (activePage === 'sync') page = <Records token={sessionToken ?? ''} onUnauthorized={expireSession} status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onSetup={openSetup} notify={(title, description) => notify('success', title, description)} />;
   else if (activePage === 'settings') page = <Settings key={settingsRevision} adminToken={sessionToken ?? ''} status={status} onUnauthorized={expireSession} onSaved={refresh} onSetup={openSetup} notify={notify} onDirtyChange={setSettingsDirty} />;
   else if (activePage === 'logs') page = <Operations token={sessionToken ?? ''} onUnauthorized={expireSession} />;

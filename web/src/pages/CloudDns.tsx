@@ -341,11 +341,11 @@ export function CloudDns({ token, onUnauthorized }: Props) {
 			)}
 			{zone && (
 				<>
-					<div className='cloud-table-scroll'>
+					<div className='cloud-table-scroll' role='region' aria-label='DNS 记录列表' tabIndex={0}>
 						<table className='cloud-table'>
 							<thead>
 								<tr>
-									<th>
+									<th className='cloud-select'>
 										<input
 											type='checkbox'
 											aria-label='选择筛选结果中的可删除记录'
@@ -360,25 +360,25 @@ export function CloudDns({ token, onUnauthorized }: Props) {
 											}
 										/>
 									</th>
-									<th>名称</th>
-									<th>类型</th>
-									<th>内容</th>
-									<th>代理</th>
-									<th>TTL</th>
+									<th className='cloud-name'>名称</th>
+									<th className='cloud-type'>类型</th>
+									<th className='cloud-content'>内容</th>
+									<th className='cloud-proxy'>代理</th>
+									<th className='cloud-ttl'>TTL</th>
 									{details && (
 										<>
-											<th>标签</th>
-											<th>注释</th>
-											<th>详情</th>
+											<th className='cloud-tags'>标签</th>
+											<th className='cloud-comment'>注释</th>
+											<th className='cloud-record-details'>详情</th>
 										</>
 									)}
-									<th>操作</th>
+									<th className='cloud-actions-cell'>操作</th>
 								</tr>
 							</thead>
 							<tbody>
 								{visible.map((record) => (
 									<tr key={record.id}>
-										<td>
+										<td className='cloud-select'>
 											<input
 												type='checkbox'
 												aria-label={`选择 ${record.name}`}
@@ -391,21 +391,21 @@ export function CloudDns({ token, onUnauthorized }: Props) {
 												}
 											/>
 										</td>
-										<td>
+										<td className='cloud-name'>
 											<strong>{record.name}</strong>
 											{isManaged(record) && <small className='cloud-managed'>DDNS 同步</small>}
 										</td>
-										<td>{displayType(record)}</td>
+										<td className='cloud-type'>{displayType(record)}</td>
 										<td className='cloud-content'>
 											{record.priority == null ? '' : `${record.priority} `}
 											{record.content ?? (record.data ? JSON.stringify(record.data) : '—')}
 										</td>
-										<td>{record.proxied ? '已代理' : '仅 DNS'}</td>
-										<td>{record.ttl === 1 ? '自动' : `${record.ttl} 秒`}</td>
+										<td className='cloud-proxy'>{record.proxied ? '已代理' : '仅 DNS'}</td>
+										<td className='cloud-ttl'>{record.ttl === 1 ? '自动' : `${record.ttl} 秒`}</td>
 										{details && (
 											<>
-												<td>{record.tags?.join(', ') || '—'}</td>
-												<td>{record.comment || '—'}</td>
+												<td className='cloud-tags' data-empty={!record.tags?.length}>{record.tags?.join(', ') || '—'}</td>
+												<td className='cloud-comment' data-empty={!record.comment}>{record.comment || '—'}</td>
 												<td className='cloud-record-details'>
 													<details>
 														<summary>查看</summary>
@@ -421,7 +421,7 @@ export function CloudDns({ token, onUnauthorized }: Props) {
 												</td>
 											</>
 										)}
-										<td>
+										<td className='cloud-actions-cell'>
 											<button
 												className='button button-secondary'
 												disabled={!canWrite}
