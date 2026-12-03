@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.0](https://github.com/Lovely-02/Cloudflare-Panel/compare/v0.1.0...v0.2.0) (2026-12-03)
+
+
+### ✨ 新功能
+
+* 使用 SQLite 持久化登录会话、同步记录和日志 ([3f28ab1](https://github.com/Lovely-02/Cloudflare-Panel/commit/3f28ab1487c4759cfc13e9d6ebafc6a18cf29bdb))
+* 新增同步历史和通知并完善 Web 配置 ([12d423e](https://github.com/Lovely-02/Cloudflare-Panel/commit/12d423e3fd072b1a082dd9cacfa70d7bae7649ca))
+* 添加运行日志与连接诊断 ([1c42a43](https://github.com/Lovely-02/Cloudflare-Panel/commit/1c42a43d6badd3799cdf626e48ec3e19214fd04e))
+
+
+### 🐛 Bug 修复
+
+* 刷新页面时恢复登录会话 ([f2b2766](https://github.com/Lovely-02/Cloudflare-Panel/commit/f2b27663dbed4712f5709554415151795046e9a4))
+* 更新 Docker 镜像名称 ([ac8e82a](https://github.com/Lovely-02/Cloudflare-Panel/commit/ac8e82a43a89819e8157b9997085d21ceeed74e7))
+* 自动初始化管理员密钥并强制首次换密 ([3951937](https://github.com/Lovely-02/Cloudflare-Panel/commit/395193765bc4f62f55f7f4fe5eed636b5bacd6ce))
+
+
+### ⚡ 性能优化
+
+* 优化ui ([62ae12a](https://github.com/Lovely-02/Cloudflare-Panel/commit/62ae12afd0619740137675b024f2c8a38f1902b7))
+* 网站图标 ([f6771c5](https://github.com/Lovely-02/Cloudflare-Panel/commit/f6771c5a0f5461da6ea36fcf5c46a120e978996e))
+
 ## [0.1.0](https://github.com/Lovely-02/ddns-rs/compare/v0.0.3...v0.1.0) (2026-12-02)
 
 
