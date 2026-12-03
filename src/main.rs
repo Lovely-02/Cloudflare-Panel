@@ -444,6 +444,7 @@ async fn run() -> Result<()> {
         .merge(cloudflare_api::routes())
         .merge(tunnel_api::routes())
         .route("/api/status", get(status_endpoint))
+        .route("/api/session", post(login_endpoint).delete(logout_endpoint))
         .route("/api/sync", post(sync_endpoint))
         .route(
             "/api/admin-token",
@@ -794,6 +795,38 @@ struct AdminTokenInput {
 #[derive(Serialize)]
 struct AdminTokenOutput {
     token: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session: Option<String>,
+}
+
+#[derive(Serialize)]
+struct LoginOutput {
+    session: String,
+    status: Status,
+}
+
+async fn login_endpoint(
+    State(app): State<Arc<App>>,
+    Extension(admin): Extension<AuthenticatedAdmin>,
+) -> Result<Json<LoginOutput>, StatusCode> {
+    let status = app.status.lock().await.clone();
+    let mut auth = app.admin_auth.lock().await;
+    if admin.1.is_some() || admin.0 != auth.stored_hash() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let session = AdminAuth::new_session_token().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    auth.insert_session(&session);
+    Ok(Json(LoginOutput { session, status }))
+}
+
+async fn logout_endpoint(
+    State(app): State<Arc<App>>,
+    Extension(admin): Extension<AuthenticatedAdmin>,
+) -> StatusCode {
+    if let Some(id) = admin.1 {
+        app.admin_auth.lock().await.revoke_session(&id);
+    }
+    StatusCode::NO_CONTENT
 }
 
 async fn rotate_admin_endpoint(
@@ -817,6 +850,18 @@ async fn rotate_admin_endpoint(
                 return Err(StatusCode::UNAUTHORIZED);
             }
 
+            if admin.1.is_some()
+                && custom
+                    .as_deref()
+                    .is_some_and(|token| auth.matches_verified_key(token))
+            {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            let session = admin
+                .1
+                .map(|_| AdminAuth::new_session_token())
+                .transpose()
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
             let expected_hash = auth.stored_hash().to_owned();
             let path = app.config_path.clone();
             match tokio::task::spawn_blocking(move || {
@@ -827,7 +872,10 @@ async fn rotate_admin_endpoint(
                 Ok(Ok(Some((token, stored)))) => {
                     auth.replace(stored, &token);
                     Info.log(format_args!("已通过面板更换管理员密钥"));
-                    Ok(Json(AdminTokenOutput { token }))
+                    if let Some(session) = &session {
+                        auth.insert_session(session);
+                    }
+                    Ok(Json(AdminTokenOutput { token, session }))
                 }
                 Ok(Ok(None)) => Err(StatusCode::CONFLICT),
                 Ok(Err(error)) => {
@@ -845,9 +893,21 @@ async fn rotate_admin_endpoint(
 }
 
 #[derive(Clone)]
-struct AuthenticatedAdmin(String);
+struct AuthenticatedAdmin(String, Option<[u8; 32]>);
 
 async fn require_admin(State(app): State<Arc<App>>, mut request: Request, next: Next) -> Response {
+    if let Some(token) = authorization(request.headers(), "Session ") {
+        let admin = {
+            let auth = app.admin_auth.lock().await;
+            auth.session(token)
+                .map(|id| AuthenticatedAdmin(auth.stored_hash().to_owned(), Some(id)))
+        };
+        let Some(admin) = admin else {
+            return StatusCode::UNAUTHORIZED.into_response();
+        };
+        request.extensions_mut().insert(admin);
+        return next.run(request).await;
+    }
     let Some(token) = admin_token(request.headers()) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
@@ -863,7 +923,7 @@ async fn require_admin(State(app): State<Arc<App>>, mut request: Request, next: 
     })
     .await;
     let admin = match verified {
-        Ok(Ok(hash)) => AuthenticatedAdmin(hash),
+        Ok(Ok(hash)) => AuthenticatedAdmin(hash, None),
         Ok(Err(Rejection::Cooldown(remaining))) => {
             let seconds = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
             let mut response = StatusCode::TOO_MANY_REQUESTS.into_response();
@@ -899,8 +959,12 @@ fn admin_client_ip(app: &App, request: &Request) -> Option<IpAddr> {
 }
 
 fn admin_token(headers: &HeaderMap) -> Option<&str> {
+    authorization(headers, "Bearer ")
+}
+
+fn authorization<'a>(headers: &'a HeaderMap, scheme: &str) -> Option<&'a str> {
     let mut values = headers.get_all(header::AUTHORIZATION).iter();
-    let token = values.next()?.to_str().ok()?.strip_prefix("Bearer ")?;
+    let token = values.next()?.to_str().ok()?.strip_prefix(scheme)?;
     values.next().is_none().then_some(token)
 }
 

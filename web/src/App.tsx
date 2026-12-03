@@ -16,7 +16,7 @@ import { CustomHostnames } from './pages/CustomHostnames';
 import { PrivateRoutes } from './pages/PrivateRoutes';
 import { TunnelRoutes } from './pages/TunnelRoutes';
 import { Tunnels } from './pages/Tunnels';
-import { fetchStatus, requestSync, rotateAdminToken } from './lib/api';
+import { createSession, fetchStatus, readSession, requestSync, revokeSession, rotateAdminToken, saveSession } from './lib/api';
 import { serviceState } from './lib/utils';
 import type { DdnsStatus, PageId, Theme, ToastItem, ToastTone } from './types';
 
@@ -33,7 +33,8 @@ function initialTheme(): Theme {
 
 export default function App() {
   const [theme, setTheme] = useState<Theme>(initialTheme);
-  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [sessionToken, setSessionToken] = useState(readSession);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [status, setStatus] = useState<DdnsStatus | null>(null);
@@ -76,28 +77,44 @@ export default function App() {
     else apply();
   }, []);
 
-  const login = async (token: string) => {
+  const login = async (adminKey: string) => {
     setLoginBusy(true); setLoginError('');
     try {
-      const response = await fetchStatus(token, AbortSignal.timeout(10000));
+      const response = await createSession(adminKey, AbortSignal.timeout(10000));
       if (response.status === 429) { const retry = Number(response.headers.get('Retry-After')); setLoginError(retry > 0 ? `尝试次数过多，请在 ${retry} 秒后重试。` : '尝试次数过多，请稍后重试。'); return; }
       if (response.status === 401) { setLoginError('管理员密钥不正确，请重新输入。'); return; }
       if (!response.ok) throw new Error('status');
-      setStatus(await response.json() as DdnsStatus); setAdminToken(token); setActivePage(pageFromHash());
+      const { session: token, status } = await response.json() as { session: string; status: DdnsStatus };
+      saveSession(token);
+      setStatus(status); setSessionToken(token); setActivePage(pageFromHash());
     } catch { setLoginError('无法连接管理服务，请检查服务状态后重试。'); }
     finally { setLoginBusy(false); }
   };
-  const logout = useCallback(() => {
+  const clearSession = useCallback(() => {
+    saveSession(null);
     session.current?.controller.abort(); session.current = null;
-    setAdminToken(null); setStatus(null); setSubmitting(false); setConnectionError(''); setSetupOpen(false); setLoginError(''); setToasts([]); setSettingsDirty(false); setPendingPage(null);
+    setSessionToken(null); setStatus(null); setSubmitting(false); setConnectionError(''); setSetupOpen(false); setLoginError(''); setToasts([]); setSettingsDirty(false); setPendingPage(null);
   }, []);
+  const logout = async () => {
+    if (!sessionToken || session.current?.rotating || loggingOut) return;
+    setLoggingOut(true);
+    try {
+      const response = await revokeSession(sessionToken, AbortSignal.timeout(10000));
+      if (!response.ok && response.status !== 401) throw new Error('logout');
+      clearSession();
+    } catch {
+      notify('error', '退出失败', '无法连接管理服务，请稍后重试。');
+    } finally {
+      setLoggingOut(false);
+    }
+  };
   const expireSession = useCallback(() => {
     if (session.current?.rotating) return;
-    logout(); setLoginError('管理员密钥已失效，请重新登录。');
-  }, [logout]);
+    clearSession(); setLoginError('会话已失效，请重新登录。');
+  }, [clearSession]);
 
   useEffect(() => {
-    if (!adminToken) return;
+    if (!sessionToken) return;
     const controller = new AbortController();
     const { signal } = controller;
     let timer: number | undefined;
@@ -108,7 +125,7 @@ export default function App() {
       if (timer) clearTimeout(timer);
       pending = (async () => {
         try {
-          const response = await fetchStatus(adminToken, AbortSignal.any([signal, AbortSignal.timeout(10000)]));
+          const response = await fetchStatus(sessionToken, AbortSignal.any([signal, AbortSignal.timeout(10000)]));
           if (signal.aborted) return;
           if (response.status === 401) { if (!session.current?.rotating) expireSession(); return; }
           if (!response.ok) throw new Error('status');
@@ -122,15 +139,15 @@ export default function App() {
     session.current = { controller, refresh, rotating: false };
     void refresh();
     return () => { controller.abort(); if (timer) clearTimeout(timer); if (session.current?.controller === controller) session.current = null; };
-  }, [adminToken, expireSession]);
+  }, [sessionToken, expireSession]);
   const refresh = useCallback(async () => { await session.current?.refresh(); }, []);
 
   const sync = useCallback(async () => {
     const active = session.current;
-    if (!active || !adminToken || submitting) return;
+    if (!active || !sessionToken || submitting) return;
     setSubmitting(true);
     try {
-      const response = await requestSync(adminToken, AbortSignal.any([active.controller.signal, AbortSignal.timeout(10000)]));
+      const response = await requestSync(sessionToken, AbortSignal.any([active.controller.signal, AbortSignal.timeout(10000)]));
       if (active.controller.signal.aborted) return;
       const messages: Record<number, { title: string; description: string; tone: ToastTone }> = {
         202: { title: '同步任务已启动', description: '正在检测公网 IP 并更新 DNS 记录。', tone: 'success' },
@@ -146,28 +163,29 @@ export default function App() {
       await active.refresh();
     } catch { if (!active.controller.signal.aborted) notify('error', '连接失败', '无法发起同步，请检查服务连接。'); }
     finally { if (!active.controller.signal.aborted) setSubmitting(false); }
-  }, [adminToken, submitting, notify, expireSession]);
+  }, [sessionToken, submitting, notify, expireSession]);
 
   const rotate = useCallback(async (custom: string | null): Promise<string> => {
     const active = session.current;
-    if (!active || !adminToken || active.rotating) throw new Error('当前无法更换密钥，请稍后重试。');
-    if (custom !== null && (!/^[!-~]{16,128}$/u.test(custom) || custom === adminToken)) throw new Error('新密钥格式无效，或与当前密钥相同。');
+    if (!active || !sessionToken || active.rotating || loggingOut) throw new Error('当前无法更换密钥，请稍后重试。');
+    if (custom !== null && (!/^[!-~]{16,128}$/u.test(custom))) throw new Error('新密钥格式无效，或与当前密钥相同。');
     active.rotating = true; setRotating(true);
     try {
-      const response = await rotateAdminToken(adminToken, custom, AbortSignal.any([active.controller.signal, AbortSignal.timeout(15000)]));
-      if (response.status === 401) { logout(); setLoginError('管理员密钥已失效，请重新登录。'); throw new Error('管理员密钥已失效，请重新登录。'); }
+      const response = await rotateAdminToken(sessionToken, custom, AbortSignal.any([active.controller.signal, AbortSignal.timeout(15000)]));
+      if (response.status === 401) { clearSession(); setLoginError('会话已失效，请重新登录。'); throw new Error('管理员密钥已失效，请重新登录。'); }
       if (response.status === 409) throw new Error('配置文件中的密钥已通过命令行更换，请重启服务后登录。');
-      if (response.status === 400) throw new Error('密钥需要 16–128 个无空格的 ASCII 字符。');
+      if (response.status === 400) throw new Error('新密钥格式无效，或与当前密钥相同。');
       if (!response.ok) throw new Error('无法保存新密钥，请检查服务日志和配置目录权限。');
-      const { token } = await response.json() as { token: string };
+      const { token, session: nextSession } = await response.json() as { token: string; session: string };
       if (active.controller.signal.aborted) throw new Error('操作已取消。');
-      active.controller.abort(); setSubmitting(false); setConnectionError(''); setAdminToken(token);
+      saveSession(nextSession);
+      active.controller.abort(); setSubmitting(false); setConnectionError(''); setSessionToken(nextSession);
       return token;
     } catch (reason) {
       if (reason instanceof TypeError) throw new Error('未收到更换结果。若旧密钥已失效，请使用 cloudflare-panel set-admin 重置后重启。');
       throw reason;
     } finally { active.rotating = false; setRotating(false); }
-  }, [adminToken, logout]);
+  }, [sessionToken, clearSession, loggingOut]);
 
   const state = serviceState(status, connectionError);
   const syncing = submitting || !!status?.running;
@@ -189,20 +207,20 @@ export default function App() {
   let page: React.ReactNode;
   if (activePage === 'overview') page = <Overview status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onNavigate={navigate} onSetup={openSetup} notifyCopy={message => notify('success', message)} />;
   else if (activePage === 'sync') page = <Records status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onSetup={openSetup} notify={(title, description) => notify('success', title, description)} />;
-  else if (activePage === 'settings') page = <Settings key={settingsRevision} adminToken={adminToken ?? ''} status={status} onUnauthorized={expireSession} onSaved={refresh} onSetup={openSetup} notify={notify} onDirtyChange={setSettingsDirty} />;
+  else if (activePage === 'settings') page = <Settings key={settingsRevision} adminToken={sessionToken ?? ''} status={status} onUnauthorized={expireSession} onSaved={refresh} onSetup={openSetup} notify={notify} onDirtyChange={setSettingsDirty} />;
   else if (activePage === 'security') page = <Security rotating={rotating} onRotate={rotate} notify={notify} />;
-  else if (activePage === 'dns') page = <ResourcePage title="DNS 记录" description="查看、筛选并编辑当前 Zone 中的 Cloudflare 解析记录。">{cloudflarePage(<CloudDns token={adminToken ?? ''} onUnauthorized={expireSession} />)}</ResourcePage>;
-  else if (activePage === 'tunnels') page = <TunnelWorkspace token={adminToken ?? ''} configured={!!status?.cloudflare_configured} loading={!status} onSetup={openSetup} onUnauthorized={expireSession} />;
-  else if (activePage === 'hostnames') page = <ResourcePage title="自定义主机名" description="管理 SaaS 主机名、证书验证状态与回退源。">{cloudflarePage(<CustomHostnames token={adminToken ?? ''} onUnauthorized={expireSession} />)}</ResourcePage>;
-  else page = <ResourcePage title="Cloudflare API" description="面向高级用户的受限接口控制台，变更请求会直接提交至 Cloudflare。" actions={<a className="button button-secondary" href="https://developers.cloudflare.com/api/" target="_blank" rel="noreferrer">API 文档<ExternalLink size={15} /></a>}>{cloudflarePage(<CloudflareConsole token={adminToken ?? ''} initial={null} onUnauthorized={expireSession} />)}</ResourcePage>;
+  else if (activePage === 'dns') page = <ResourcePage title="DNS 记录" description="查看、筛选并编辑当前 Zone 中的 Cloudflare 解析记录。">{cloudflarePage(<CloudDns token={sessionToken ?? ''} onUnauthorized={expireSession} />)}</ResourcePage>;
+  else if (activePage === 'tunnels') page = <TunnelWorkspace token={sessionToken ?? ''} configured={!!status?.cloudflare_configured} loading={!status} onSetup={openSetup} onUnauthorized={expireSession} />;
+  else if (activePage === 'hostnames') page = <ResourcePage title="自定义主机名" description="管理 SaaS 主机名、证书验证状态与回退源。">{cloudflarePage(<CustomHostnames token={sessionToken ?? ''} onUnauthorized={expireSession} />)}</ResourcePage>;
+  else page = <ResourcePage title="Cloudflare API" description="面向高级用户的受限接口控制台，变更请求会直接提交至 Cloudflare。" actions={<a className="button button-secondary" href="https://developers.cloudflare.com/api/" target="_blank" rel="noreferrer">API 文档<ExternalLink size={15} /></a>}>{cloudflarePage(<CloudflareConsole token={sessionToken ?? ''} initial={null} onUnauthorized={expireSession} />)}</ResourcePage>;
 
   return <ConfirmProvider>
     <AmbientBackground />
-    {adminToken ? <Shell activePage={activePage} onNavigate={navigate} theme={theme} onTheme={toggleTheme} onLogout={logout} onSync={sync} onRefresh={refresh} status={status} state={state} canSync={canSync} syncing={syncing}>
+    {sessionToken && status ? <Shell activePage={activePage} onNavigate={navigate} theme={theme} onTheme={toggleTheme} onLogout={logout} onSync={sync} onRefresh={refresh} status={status} state={state} canSync={canSync} syncing={syncing}>
       <AnimatePresence mode="wait" initial={false}><motion.div key={activePage} className="page-transition" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }}>{page}</motion.div></AnimatePresence>
-      <CloudflareSetup open={setupOpen} onClose={() => setSetupOpen(false)} adminToken={adminToken} status={status} onSaved={() => { notify('success', 'Cloudflare 已连接', '配置已保存，同步服务已启动。'); setSettingsRevision(value => value + 1); void refresh(); }} onUnauthorized={expireSession} />
+      <CloudflareSetup open={setupOpen} onClose={() => setSetupOpen(false)} adminToken={sessionToken} status={status} onSaved={() => { notify('success', 'Cloudflare 已连接', '配置已保存，同步服务已启动。'); setSettingsRevision(value => value + 1); void refresh(); }} onUnauthorized={expireSession} />
       <Modal open={pendingPage !== null} onClose={() => setPendingPage(null)} title="放弃未保存的修改？" description="当前设置尚未应用，离开后这些修改将丢失。" footer={<><button className="button button-secondary" onClick={() => setPendingPage(null)}>继续编辑</button><button className="button button-danger" onClick={confirmNavigation}>放弃并离开</button></>}><p className="confirm-detail">如需保留修改，请返回设置页并点击“保存并应用”。</p></Modal>
-    </Shell> : <Login busy={loginBusy} error={loginError} theme={theme} onTheme={toggleTheme} onLogin={login} />}
+    </Shell> : <Login busy={loginBusy || !!sessionToken} restoring={!!sessionToken} error={sessionToken ? connectionError : loginError} theme={theme} onTheme={toggleTheme} onLogin={login} />}
     <ToastViewport toasts={toasts} dismiss={dismissToast} />
   </ConfirmProvider>;
 }

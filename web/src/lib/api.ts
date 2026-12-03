@@ -1,6 +1,27 @@
 import type { SettingsPayload } from '../types';
 
-export const authHeaders = (token: string): HeadersInit => ({ Authorization: `Bearer ${token}` });
+export const authHeaders = (token: string): HeadersInit => ({ Authorization: `Session ${token}` });
+
+const sessionKey = 'cloudflare-panel-session';
+
+export function readSession(): string | null {
+  try { return sessionStorage.getItem(sessionKey); } catch { return null; }
+}
+
+export function saveSession(token: string | null) {
+  try {
+    if (token === null) sessionStorage.removeItem(sessionKey);
+    else sessionStorage.setItem(sessionKey, token);
+  } catch { /* Storage is optional. */ }
+}
+
+export function createSession(adminKey: string, signal: AbortSignal) {
+  return fetch('/api/session', { method: 'POST', headers: { Authorization: `Bearer ${adminKey}` }, signal });
+}
+
+export function revokeSession(token: string, signal: AbortSignal) {
+  return fetch('/api/session', { method: 'DELETE', headers: authHeaders(token), signal });
+}
 
 export function fetchStatus(token: string, signal?: AbortSignal) {
   return fetch('/api/status', { headers: authHeaders(token), cache: 'no-store', signal });

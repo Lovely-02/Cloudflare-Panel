@@ -4,9 +4,9 @@ import { ArrowRight, Check, Eye, EyeOff, KeyRound, LoaderCircle, LockKeyhole, Mo
 import { Brand } from '../components/Ambient';
 import type { Theme } from '../types';
 
-interface LoginProps { busy: boolean; error: string; theme: Theme; onTheme: () => void; onLogin: (token: string) => void }
+interface LoginProps { busy: boolean; restoring: boolean; error: string; theme: Theme; onTheme: () => void; onLogin: (token: string) => void }
 
-export function Login({ busy, error, theme, onTheme, onLogin }: LoginProps) {
+export function Login({ busy, restoring, error, theme, onTheme, onLogin }: LoginProps) {
   const [token, setToken] = useState('');
   const [visible, setVisible] = useState(false);
   return <main className="login-screen">
@@ -26,7 +26,7 @@ export function Login({ busy, error, theme, onTheme, onLogin }: LoginProps) {
             <span className="eyebrow">管理员验证</span><h2>登录控制台</h2><p>输入此实例的管理员密钥以继续。</p>
             <form onSubmit={event => { event.preventDefault(); if (token.trim()) onLogin(token.trim()); }}>
               <div className={`field ${error ? 'field-invalid' : ''}`}><label htmlFor="admin-token">管理员密钥</label><div className="secret-input"><KeyRound size={18} /><input id="admin-token" type={visible ? 'text' : 'password'} value={token} onChange={event => setToken(event.target.value)} required disabled={busy} autoComplete="current-password" autoFocus placeholder="输入管理员密钥" aria-invalid={!!error} aria-describedby={error ? 'login-error' : 'login-hint'} /><button type="button" onClick={() => setVisible(value => !value)} aria-label={visible ? '隐藏密钥' : '显示密钥'}>{visible ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>{error ? <small className="field-error" id="login-error" role="alert">{error}</small> : <small id="login-hint">密钥仅用于本次会话，不会保存在浏览器中。</small>}</div>
-              <button className="button button-primary login-submit" type="submit" disabled={busy || !token.trim()}>{busy ? <><LoaderCircle className="spin" size={18} />正在验证…</> : <>进入控制台<ArrowRight size={18} /></>}</button>
+              <button className="button button-primary login-submit" type="submit" disabled={busy || !token.trim()}>{busy ? <><LoaderCircle className="spin" size={18} />{restoring ? '正在恢复会话…' : '正在验证…'}</> : <>进入控制台<ArrowRight size={18} /></>}</button>
             </form>
             <div className="login-help"><ShieldCheck size={15} /><span>请仅在你信任的设备和网络中登录</span></div>
           </div>

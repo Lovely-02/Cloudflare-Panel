@@ -291,7 +291,7 @@ fn same_file_path(first: &Path, second: &Path) -> bool {
     fs::canonicalize(first).ok() == fs::canonicalize(second).ok()
 }
 
-fn random_bytes<const N: usize>() -> Result<[u8; N]> {
+pub(crate) fn random_bytes<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("无法获取系统随机数据"))?;
     Ok(bytes)
