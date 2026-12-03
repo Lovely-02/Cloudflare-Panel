@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Activity, Command, Globe2, LayoutDashboard, ListTree, LogOut, Menu, Moon, Network, RefreshCw, Search, Settings2, ShieldCheck, SquareTerminal, Sun, X, Zap } from 'lucide-react';
+import { Activity, Command, Globe2, LayoutDashboard, ListTree, LogOut, Menu, Moon, Network, RefreshCw, Search, Settings2, ShieldCheck, Sun, X, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { DdnsStatus, PageId, ServiceState, Theme } from '../types';
 import { Brand } from './Ambient';
@@ -17,7 +17,6 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     { id: 'dns', label: 'DNS 记录', caption: '管理域名解析', icon: ListTree },
     { id: 'tunnels', label: '隧道', caption: 'Tunnel 与路由', icon: Network },
     { id: 'hostnames', label: '自定义主机名', caption: '证书与回退源', icon: Globe2 },
-    { id: 'api', label: 'API 工具', caption: '高级接口控制台', icon: SquareTerminal },
   ] },
   { label: '系统', items: [
     { id: 'settings', label: '服务设置', caption: '同步与网络配置', icon: Settings2 },

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, Cloud, ExternalLink } from 'lucide-react';
+import { ArrowRight, Cloud } from 'lucide-react';
 import { AmbientBackground } from './components/Ambient';
 import { Login } from './components/Login';
 import { Shell } from './components/Shell';
@@ -11,7 +11,6 @@ import { Records } from './pages/Records';
 import { CloudflareSetup, Settings } from './pages/Settings';
 import { Security } from './pages/Security';
 import { CloudDns } from './pages/CloudDns';
-import { CloudflareConsole } from './pages/CloudflareConsole';
 import { CustomHostnames } from './pages/CustomHostnames';
 import { PrivateRoutes } from './pages/PrivateRoutes';
 import { TunnelRoutes } from './pages/TunnelRoutes';
@@ -21,7 +20,7 @@ import { serviceState } from './lib/utils';
 import type { DdnsStatus, PageId, Theme, ToastItem, ToastTone } from './types';
 
 interface Session { controller: AbortController; refresh: () => Promise<void>; rotating: boolean }
-const pageIds: PageId[] = ['overview', 'sync', 'dns', 'tunnels', 'hostnames', 'api', 'settings', 'security'];
+const pageIds: PageId[] = ['overview', 'sync', 'dns', 'tunnels', 'hostnames', 'settings', 'security'];
 function pageFromHash(): PageId {
   const value = window.location.hash.replace(/^#\/?/u, '') as PageId;
   return pageIds.includes(value) ? value : 'overview';
@@ -211,14 +210,13 @@ export default function App() {
 
   const cloudflarePage = (content: React.ReactNode) => status?.cloudflare_configured ? content : <SetupRequired loading={!status} onSetup={openSetup} />;
   let page: React.ReactNode;
-  if (activePage === 'overview') page = <Overview status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onNavigate={navigate} onSetup={openSetup} notifyCopy={message => notify('success', message)} />;
-  else if (activePage === 'sync') page = <Records status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onSetup={openSetup} notify={(title, description) => notify('success', title, description)} />;
+  if (activePage === 'overview') page = <Overview token={sessionToken ?? ''} onUnauthorized={expireSession} status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onNavigate={navigate} onSetup={openSetup} notifyCopy={message => notify('success', message)} />;
+  else if (activePage === 'sync') page = <Records token={sessionToken ?? ''} onUnauthorized={expireSession} status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onSetup={openSetup} notify={(title, description) => notify('success', title, description)} />;
   else if (activePage === 'settings') page = <Settings key={settingsRevision} adminToken={sessionToken ?? ''} status={status} onUnauthorized={expireSession} onSaved={refresh} onSetup={openSetup} notify={notify} onDirtyChange={setSettingsDirty} />;
   else if (activePage === 'security') page = <Security rotating={rotating} onRotate={rotate} notify={notify} />;
   else if (activePage === 'dns') page = <ResourcePage title="DNS 记录" description="查看、筛选并编辑当前 Zone 中的 Cloudflare 解析记录。">{cloudflarePage(<CloudDns token={sessionToken ?? ''} onUnauthorized={expireSession} />)}</ResourcePage>;
   else if (activePage === 'tunnels') page = <TunnelWorkspace token={sessionToken ?? ''} configured={!!status?.cloudflare_configured} loading={!status} onSetup={openSetup} onUnauthorized={expireSession} />;
-  else if (activePage === 'hostnames') page = <ResourcePage title="自定义主机名" description="管理 SaaS 主机名、证书验证状态与回退源。">{cloudflarePage(<CustomHostnames token={sessionToken ?? ''} onUnauthorized={expireSession} />)}</ResourcePage>;
-  else page = <ResourcePage title="Cloudflare API" description="面向高级用户的受限接口控制台，变更请求会直接提交至 Cloudflare。" actions={<a className="button button-secondary" href="https://developers.cloudflare.com/api/" target="_blank" rel="noreferrer">API 文档<ExternalLink size={15} /></a>}>{cloudflarePage(<CloudflareConsole token={sessionToken ?? ''} initial={null} onUnauthorized={expireSession} />)}</ResourcePage>;
+  else page = <ResourcePage title="自定义主机名" description="管理 SaaS 主机名、证书验证状态与回退源。">{cloudflarePage(<CustomHostnames token={sessionToken ?? ''} onUnauthorized={expireSession} />)}</ResourcePage>;
 
   return <ConfirmProvider>
     <AmbientBackground />
@@ -232,8 +230,8 @@ export default function App() {
   </ConfirmProvider>;
 }
 
-function ResourcePage({ title, description, actions, children }: { title: string; description: string; actions?: React.ReactNode; children: React.ReactNode }) {
-  return <main className="page"><PageHeading title={title} description={description} actions={actions} />{children}</main>;
+function ResourcePage({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
+  return <main className="page"><PageHeading title={title} description={description} />{children}</main>;
 }
 function SetupRequired({ loading, onSetup }: { loading: boolean; onSetup: () => void }) {
   return <section className="panel setup-required"><span className="empty-icon"><Cloud size={25} /></span><h2>{loading ? '正在读取 Cloudflare 配置' : '连接 Cloudflare 后继续'}</h2><p>{loading ? '正在与服务建立连接…' : '此功能需要一个具有目标 Zone 读取和 DNS 编辑权限的 API Token。'}</p>{!loading && <button className="button button-primary" onClick={onSetup}>配置 Cloudflare<ArrowRight size={16} /></button>}</section>;

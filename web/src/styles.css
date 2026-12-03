@@ -706,3 +706,31 @@ kbd { border: 1px solid var(--border); border-radius: 5px; background: var(--sur
 .session-card > footer { margin-top: 13px; color: var(--faint); display: flex; align-items: center; gap: 6px; font-size: 10px; }
 .confirm-detail { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 720px) { .dns-editor-fields > .field-full { grid-column: 1; } }
+.sync-history { margin-top: 18px; }
+
+.sync-history-run {
+  padding: 0 20px;
+  border-top: 1px solid var(--border);
+}
+
+.sync-history-run summary {
+  display: grid;
+  grid-template-columns: minmax(8rem, 1.4fr) minmax(2rem, .5fr) minmax(6rem, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  cursor: pointer;
+}
+
+.sync-history-run summary time::before { content: '▸'; margin-inline-end: 8px; }
+.sync-history-run[open] summary time::before { content: '▾'; }
+.sync-history-run ul { display: grid; gap: 6px; padding: 0 0 12px; list-style: none; }
+.sync-history-run li { display: grid; gap: 4px 16px; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); overflow-wrap: anywhere; }
+.sync-history-message, .sync-history-error { padding: 12px 20px; }
+.sync-history-error { padding-inline: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 520px) {
+  .sync-history-run summary { grid-template-columns: minmax(0, 1fr) auto; }
+  .sync-history-run summary .status-pill { justify-self: end; }
+  .sync-history-run li { grid-template-columns: 1fr; }
+}

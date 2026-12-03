@@ -4,6 +4,7 @@ mod config;
 mod credentials;
 mod ddns;
 mod dns_api;
+mod history;
 mod logging;
 mod panel;
 mod tunnel_api;
@@ -53,6 +54,7 @@ struct App {
     admin_auth: Arc<Mutex<AdminAuth>>,
     admin_checks: Arc<Semaphore>,
     status: Mutex<Status>,
+    history: Arc<Mutex<history::History>>,
     config_path: PathBuf,
     key_path: PathBuf,
 }
@@ -115,7 +117,7 @@ struct Status {
     started: Option<Instant>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct RecordStatus {
     name: String,
     outcome: Option<Outcome>,
@@ -246,13 +248,13 @@ impl App {
             tokio::select! {
                 biased;
                 _ = updates.changed() => {}
-                () = app.sync(&ddns) => {}
+                () = app.sync(&ddns, manual) => {}
             }
         });
         StatusCode::ACCEPTED
     }
 
-    async fn sync(&self, ddns: &Arc<Ddns>) {
+    async fn sync(&self, ddns: &Arc<Ddns>, manual: bool) {
         let result = ddns.public_ipv4().await;
         let records = match &result {
             Ok(ip) if ddns.is_configured() => {
@@ -270,6 +272,11 @@ impl App {
             _ => None,
         };
 
+        let history = if ddns.is_configured() {
+            Some(Arc::clone(&self.history).lock_owned().await)
+        } else {
+            None
+        };
         let mut status = self.status.lock().await;
         if !Arc::ptr_eq(&self.ddns.borrow(), ddns) {
             return;
@@ -288,6 +295,27 @@ impl App {
                 status.ipv4 = None;
                 status.error = Some(error.to_string());
             }
+        }
+        if let (Some(mut history), Some(checked_at)) = (history, status.checked_at) {
+            let entry = history::Entry {
+                checked_at,
+                manual,
+                ipv4: status.ipv4,
+                error: status.error.clone(),
+                records: records.clone().unwrap_or_else(|| {
+                    ddns.domains()
+                        .iter()
+                        .map(|name| RecordStatus {
+                            name: name.clone(),
+                            outcome: None,
+                            error: None,
+                        })
+                        .collect()
+                }),
+            };
+            let ddns = Arc::clone(ddns);
+            self.tasks
+                .spawn(async move { history.record(entry, ddns.config()).await });
         }
         if let Some(records) = records {
             status.records = records;
@@ -386,6 +414,7 @@ async fn run() -> Result<()> {
             .collect(),
     };
     let admin_hash = std::mem::take(&mut config.admin_token);
+    let history = history::History::load(&path)?;
     let (ddns, updates) = watch::channel(Arc::new(Ddns::new(config, cloudflare_token)?));
     let (listener_updates, pending_listeners) = mpsc::unbounded_channel();
     let app = Arc::new(App {
@@ -396,6 +425,7 @@ async fn run() -> Result<()> {
         settings_write: Mutex::new(()),
         tasks: TaskTracker::new(),
         status: Mutex::new(status),
+        history: Arc::new(Mutex::new(history)),
         config_path: path,
         key_path,
     });
@@ -426,6 +456,7 @@ async fn run() -> Result<()> {
         .merge(cloudflare_api::routes())
         .merge(tunnel_api::routes())
         .route("/api/status", get(status_endpoint))
+        .route("/api/sync/history", get(history::endpoint))
         .route("/api/session", post(login_endpoint).delete(logout_endpoint))
         .route("/api/sync", post(sync_endpoint))
         .route(
@@ -581,6 +612,9 @@ struct SettingsOutput {
     #[serde(flatten)]
     settings: Settings,
     has_cloudflare_token: bool,
+    zone_id: String,
+    has_webhook_url: bool,
+    webhook_failure_threshold: u32,
 }
 
 #[derive(Deserialize)]
@@ -590,6 +624,11 @@ struct SettingsInput {
     cloudflare_token: Option<String>,
     #[serde(default)]
     clear_cloudflare_token: bool,
+    zone_id: Option<String>,
+    webhook_url: Option<String>,
+    #[serde(default)]
+    clear_webhook_url: bool,
+    webhook_failure_threshold: Option<u32>,
 }
 
 #[derive(Serialize)]
@@ -628,6 +667,9 @@ async fn settings_endpoint(
     Ok(Json(SettingsOutput {
         settings: Settings::from(&config),
         has_cloudflare_token: !config.cloudflare_token.is_empty(),
+        zone_id: config.zone_id,
+        has_webhook_url: config.webhook_url.is_some(),
+        webhook_failure_threshold: config.webhook_failure_threshold,
     }))
 }
 
@@ -677,15 +719,42 @@ async fn save_settings(
 
     let mut candidate = current.clone();
     input.settings.apply(&mut candidate);
+    let requested_zone = input
+        .zone_id
+        .as_deref()
+        .map(str::trim)
+        .map(str::to_ascii_lowercase);
+    if let Some(zone) = &requested_zone {
+        candidate.zone_id.clone_from(zone);
+    }
+    let webhook = input
+        .webhook_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|url| !url.is_empty());
+    if input.clear_webhook_url && webhook.is_some() {
+        return Err(settings_failure(
+            StatusCode::BAD_REQUEST,
+            "请只选择更换或移除 Webhook 地址。",
+        ));
+    }
+    if input.clear_webhook_url {
+        candidate.webhook_url = None;
+    } else if let Some(url) = webhook {
+        candidate.webhook_url = Some(url.to_owned());
+    }
+    if let Some(threshold) = input.webhook_failure_threshold {
+        candidate.webhook_failure_threshold = threshold;
+    }
     candidate
         .validate()
         .map_err(|error| settings_failure(StatusCode::BAD_REQUEST, error.to_string()))?;
 
     if input.clear_cloudflare_token {
         candidate.cloudflare_token.clear();
-        candidate.zone_id.clear();
-    } else if candidate.domains.is_empty() {
-        candidate.zone_id.clear();
+        if requested_zone.is_none() {
+            candidate.zone_id.clear();
+        }
     }
     let runtime_token = if input.clear_cloudflare_token {
         None
@@ -707,6 +776,7 @@ async fn save_settings(
         !candidate.domains.is_empty()
             && (new_token.is_some()
                 || candidate.domains != current.domains
+                || candidate.zone_id != current.zone_id
                 || candidate.zone_id.is_empty())
     }) {
         let setup = match tokio::time::timeout(
@@ -730,6 +800,15 @@ async fn save_settings(
                 ));
             }
         };
+        if requested_zone
+            .as_ref()
+            .is_some_and(|zone| !zone.is_empty() && zone != &setup.zone_id)
+        {
+            return Err(settings_failure(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "填写的 Zone ID 与同步域名所属的 Zone 不一致。",
+            ));
+        }
         candidate.zone_id = setup.zone_id;
     }
 
@@ -745,7 +824,8 @@ async fn save_settings(
     } else {
         None
     };
-    let configured_token = runtime_token.filter(|_| !candidate.zone_id.is_empty());
+    let configured_token =
+        runtime_token.filter(|_| !candidate.zone_id.is_empty() && !candidate.domains.is_empty());
     let mut runtime_config = candidate.clone();
     runtime_config.admin_token.clear();
     let runtime = Ddns::new(runtime_config, configured_token).map_err(settings_io_error)?;

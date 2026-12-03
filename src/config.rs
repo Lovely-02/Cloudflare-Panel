@@ -31,6 +31,14 @@ pub struct Config {
     pub zone_id: String,
     pub interval_seconds: u64,
     pub ip_urls: Vec<String>,
+    #[serde(default)]
+    pub webhook_url: Option<String>,
+    #[serde(default = "default_failure_threshold")]
+    pub webhook_failure_threshold: u32,
+}
+
+fn default_failure_threshold() -> u32 {
+    3
 }
 
 #[derive(Deserialize, Serialize)]
@@ -84,7 +92,7 @@ impl Config {
     }
 
     fn parse(input: &str) -> Result<Self> {
-        let config: Self = toml::from_str(input).map_err(|error| {
+        let mut config: Self = toml::from_str(input).map_err(|error| {
             anyhow::anyhow!("config.toml 格式或字段无效，错误位置 {:?}", error.span())
         })?;
         ensure!(
@@ -96,6 +104,7 @@ impl Config {
                 || credentials::is_encrypted(&config.cloudflare_token),
             "cloudflare_token 必须为空或由 set-cloudflare 生成，请从配置中移除明文"
         );
+        config.webhook_url = config.webhook_url.filter(|url| !url.is_empty());
         Ok(config)
     }
 
@@ -145,6 +154,14 @@ impl Config {
                 ("ip_urls", ip_urls.into()),
                 ("zone_id", self.zone_id.as_str().into()),
                 ("cloudflare_token", self.cloudflare_token.as_str().into()),
+                (
+                    "webhook_url",
+                    self.webhook_url.as_deref().unwrap_or_default().into(),
+                ),
+                (
+                    "webhook_failure_threshold",
+                    i64::from(self.webhook_failure_threshold).into(),
+                ),
             ],
         )
     }
@@ -175,6 +192,21 @@ impl Config {
     }
 
     pub fn validate(&mut self) -> Result<()> {
+        ensure!(
+            self.webhook_failure_threshold > 0,
+            "webhook_failure_threshold 必须大于 0"
+        );
+        if let Some(value) = &self.webhook_url {
+            let url = Url::parse(value).ok();
+            ensure!(
+                url.is_some_and(|url| url.scheme() == "https"
+                    && url.host_str().is_some()
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && url.fragment().is_none()),
+                "webhook_url 必须为 HTTPS URL，且不能含登录凭据或片段"
+            );
+        }
         ensure!(self.port != 0, "port 必须为 1 至 65535");
         ensure!(
             self.host.is_loopback() || !self.trusted_proxies.is_empty(),

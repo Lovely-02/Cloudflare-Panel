@@ -1,6 +1,8 @@
 # 首次启动时从服务日志获取初始化管理员密钥，登录更换后填写域名和 Cloudflare Token。
 admin_token = ""
 cloudflare_token = ""
+# 留空时由面板根据同步域名识别。
+# zone_id = ""
 
 host = "127.0.0.1"
 port = 9876
@@ -10,3 +12,7 @@ interval_seconds = 300
 
 # 固定首选 https://apii.521002.xyz/ip 失败后，按此顺序尝试。
 ip_urls = ["https://api.ipify.org", "https://ipv4.icanhazip.com"]
+
+# 可选，也可在面板「服务设置 → 同步通知」中修改。
+# webhook_url = "https://example.com/ddns-webhook"
+# webhook_failure_threshold = 3

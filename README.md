@@ -1,6 +1,6 @@
 # ☁️ Cloudflare-Panel ✨
 
-Cloudflare-Panel 是非官方的自托管 Cloudflare 管理面板，支持 IPv4 DDNS、DNS 记录、Cloudflare Tunnel、私有网络路由和自定义主机名，并提供 Cloudflare API 控制台。
+Cloudflare-Panel 是非官方的自托管 Cloudflare 管理面板，支持 IPv4 DDNS、DNS 记录、Cloudflare Tunnel、私有网络路由和自定义主机名。
 
 - 🐾 **DNS 与 Tunnel** · 管理 DNS 记录，创建或删除隧道，获取连接器命令并编辑源站配置。
 - 🌐 **多个域名一起同步** · 自动识别 Cloudflare Zone，按需创建 A 记录。公网 IP 变化时更新记录，保留原有 TTL 和代理设置。
@@ -54,6 +54,21 @@ cargo run --locked --release
 | Tunnel、连接器、公开主机名和私有网络路由 | Account | Cloudflare Tunnel    | Edit |
 | Cloudflare for SaaS 自定义主机名         | Zone    | SSL and Certificates | Edit |
 
-将 Zone 权限限定到目标域名所属的 Zone，使用 Tunnel 时将 Account 权限限定到该 Zone 所属账户。使用 API 控制台时，按目标接口列出的权限添加。[Cloudflare 权限参考](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)
+将 Zone 权限限定到目标域名所属的 Zone，使用 Tunnel 时将 Account 权限限定到该 Zone 所属账户。[Cloudflare 权限参考](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)
 
 🌱 登录面板后，在「概览」点击「开始配置」，粘贴 Token 并填写同一 Zone 下要同步的域名。
+
+## DDNS 同步历史与通知
+
+「概览」显示最近 10 次同步。「DDNS 同步」可以查看最近 200 次，并按域名和结果筛选。记录保存在配置文件旁的 `config.toml.ddns-history.json`，重启后仍可查看。Docker Compose 中该文件位于 `./data`。
+
+如需接收通知，打开「服务设置 → 同步通知」，填写支持通用 JSON 的 HTTPS Webhook 地址和失败阈值，然后保存。移除地址并保存即可关闭，配置即时生效。也可以在 `config.toml` 中设置以下字段，手动修改文件后重启服务。
+
+```toml
+webhook_url = "https://example.com/ddns-webhook"
+webhook_failure_threshold = 3
+```
+
+公网 IP 检测失败或任一域名同步失败时，本轮计为失败。连续失败达到阈值后发送 `failure`，所有域名恢复同步后发送 `recovery`。请求以 HTTP POST 发送 JSON，包含 `event`、`checked_at`（Unix 秒）、`ipv4`、`ip_detection_failed` 和 `failed_domains`。发送失败后，下一次同步若仍符合通知条件会重试。
+
+同步域名、Zone ID、Cloudflare Token、同步间隔、备用公网 IP 来源、监听地址、端口和受信代理都可以在「服务设置」中修改。管理员密钥在「安全」页更换。

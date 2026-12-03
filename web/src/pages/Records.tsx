@@ -5,8 +5,11 @@ import type { DnsRecord, DdnsStatus } from '../types';
 import { formatTime, recordState } from '../lib/utils';
 import { PageHeading, StatusPill } from '../components/UI';
 import { SyncButton } from '../components/Shell';
+import { SyncHistory } from '../components/SyncHistory';
 
 interface RecordsProps {
+  token: string;
+  onUnauthorized: () => void;
   status: DdnsStatus | null;
   connectionError: string;
   syncing: boolean;
@@ -16,7 +19,7 @@ interface RecordsProps {
 }
 type FilterId = 'all' | 'healthy' | 'pending' | 'warning';
 
-export function Records({ status, connectionError, syncing, onSync, onSetup, notify }: RecordsProps) {
+export function Records({ token, onUnauthorized, status, connectionError, syncing, onSync, onSetup, notify }: RecordsProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<FilterId>('all');
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -60,6 +63,7 @@ export function Records({ status, connectionError, syncing, onSync, onSetup, not
       </motion.div>
       {status && status.records.length > 0 && <footer className="records-panel-footer"><span>显示 {records.length} / {status.records.length} 条记录</span><span><i />每 4 秒自动刷新</span></footer>}
     </section>
+    <SyncHistory token={token} checkedAt={status?.checked_at ?? null} onUnauthorized={onUnauthorized} />
   </main>;
 }
 function Summary({ label, value, tone }: { label: string; value: number; tone?: string }) {

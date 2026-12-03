@@ -4,8 +4,11 @@ import type { DdnsStatus, PageId } from '../types';
 import { formatTime, intervalLabel, recordState, relativeTime, serviceState } from '../lib/utils';
 import { PageHeading, StatusPill } from '../components/UI';
 import { SyncButton } from '../components/Shell';
+import { SyncHistory } from '../components/SyncHistory';
 
 interface OverviewProps {
+  token: string;
+  onUnauthorized: () => void;
   status: DdnsStatus | null;
   connectionError: string;
   syncing: boolean;
@@ -15,7 +18,7 @@ interface OverviewProps {
   notifyCopy: (message: string) => void;
 }
 
-export function Overview({ status, connectionError, syncing, onSync, onNavigate, onSetup, notifyCopy }: OverviewProps) {
+export function Overview({ token, onUnauthorized, status, connectionError, syncing, onSync, onNavigate, onSetup, notifyCopy }: OverviewProps) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(timer); }, []);
   const state = serviceState(status, connectionError);
@@ -65,6 +68,7 @@ export function Overview({ status, connectionError, syncing, onSync, onNavigate,
         <section className="panel quick-links"><header><h2>常用操作</h2></header><button onClick={() => onNavigate('dns')}><Globe2 size={17} /><span><strong>管理 DNS</strong><small>编辑 Cloudflare 解析记录</small></span><ArrowRight size={15} /></button><button onClick={() => onNavigate('settings')}><Settings2 size={17} /><span><strong>调整同步设置</strong><small>域名、频率与公网 IP 来源</small></span><ArrowRight size={15} /></button></section>
       </aside>
     </div>
+    <SyncHistory token={token} checkedAt={status?.checked_at ?? null} onUnauthorized={onUnauthorized} onViewAll={() => onNavigate('sync')} />
     <div className="overview-footnote"><ShieldCheck size={14} />凭据仅保存在本地服务中，面板不会展示已保存的 Cloudflare Token。</div>
   </main>;
 }

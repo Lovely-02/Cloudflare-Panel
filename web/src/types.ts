@@ -1,4 +1,4 @@
-export type PageId = 'overview' | 'sync' | 'dns' | 'tunnels' | 'hostnames' | 'api' | 'settings' | 'security';
+export type PageId = 'overview' | 'sync' | 'dns' | 'tunnels' | 'hostnames' | 'settings' | 'security';
 export type Theme = 'dark' | 'light';
 export type RecordOutcome = 'created' | 'updated' | 'unchanged';
 
@@ -19,6 +19,9 @@ export interface DdnsStatus {
 }
 
 export interface SettingsResponse {
+  zone_id: string;
+  has_webhook_url: boolean;
+  webhook_failure_threshold: number;
   host: string;
   port: number;
   interval_seconds: number;
@@ -29,6 +32,10 @@ export interface SettingsResponse {
 }
 
 export interface SettingsPayload {
+  zone_id?: string;
+  webhook_url: string;
+  clear_webhook_url: boolean;
+  webhook_failure_threshold: number;
   host: string;
   port: number;
   interval_seconds: number;
