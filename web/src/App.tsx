@@ -37,6 +37,7 @@ export default function App() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [mustChangeAdminKey, setMustChangeAdminKey] = useState(false);
   const [status, setStatus] = useState<DdnsStatus | null>(null);
   const [activePage, setActivePage] = useState<PageId>(pageFromHash);
   const [connectionError, setConnectionError] = useState('');
@@ -84,14 +85,18 @@ export default function App() {
       if (response.status === 429) { const retry = Number(response.headers.get('Retry-After')); setLoginError(retry > 0 ? `尝试次数过多，请在 ${retry} 秒后重试。` : '尝试次数过多，请稍后重试。'); return; }
       if (response.status === 401) { setLoginError('管理员密钥不正确，请重新输入。'); return; }
       if (!response.ok) throw new Error('status');
-      const { session: token, status } = await response.json() as { session: string; status: DdnsStatus };
+      const { session: token, status, must_change_admin_key } = await response.json() as {
+        session: string; status: DdnsStatus | null; must_change_admin_key: boolean;
+      };
       saveSession(token);
+      setMustChangeAdminKey(must_change_admin_key);
       setStatus(status); setSessionToken(token); setActivePage(pageFromHash());
     } catch { setLoginError('无法连接管理服务，请检查服务状态后重试。'); }
     finally { setLoginBusy(false); }
   };
   const clearSession = useCallback(() => {
     saveSession(null);
+    setMustChangeAdminKey(false);
     session.current?.controller.abort(); session.current = null;
     setSessionToken(null); setStatus(null); setSubmitting(false); setConnectionError(''); setSetupOpen(false); setLoginError(''); setToasts([]); setSettingsDirty(false); setPendingPage(null);
   }, []);
@@ -128,6 +133,7 @@ export default function App() {
           const response = await fetchStatus(sessionToken, AbortSignal.any([signal, AbortSignal.timeout(10000)]));
           if (signal.aborted) return;
           if (response.status === 401) { if (!session.current?.rotating) expireSession(); return; }
+          if (response.status === 428) { setMustChangeAdminKey(true); setStatus(null); setConnectionError(''); return; }
           if (!response.ok) throw new Error('status');
           const snapshot = await response.json() as DdnsStatus;
           if (!signal.aborted) { setStatus(snapshot); setConnectionError(''); }
@@ -173,16 +179,16 @@ export default function App() {
     try {
       const response = await rotateAdminToken(sessionToken, custom, AbortSignal.any([active.controller.signal, AbortSignal.timeout(15000)]));
       if (response.status === 401) { clearSession(); setLoginError('会话已失效，请重新登录。'); throw new Error('管理员密钥已失效，请重新登录。'); }
-      if (response.status === 409) throw new Error('配置文件中的密钥已通过命令行更换，请重启服务后登录。');
+      if (response.status === 409) throw new Error('配置文件中的密钥已变更，请重启服务后登录。');
       if (response.status === 400) throw new Error('新密钥格式无效，或与当前密钥相同。');
       if (!response.ok) throw new Error('无法保存新密钥，请检查服务日志和配置目录权限。');
       const { token, session: nextSession } = await response.json() as { token: string; session: string };
       if (active.controller.signal.aborted) throw new Error('操作已取消。');
       saveSession(nextSession);
-      active.controller.abort(); setSubmitting(false); setConnectionError(''); setSessionToken(nextSession);
+      active.controller.abort(); setSubmitting(false); setConnectionError(''); setSessionToken(nextSession); setMustChangeAdminKey(false);
       return token;
     } catch (reason) {
-      if (reason instanceof TypeError) throw new Error('未收到更换结果。若旧密钥已失效，请使用 cloudflare-panel set-admin 重置后重启。');
+      if (reason instanceof TypeError) throw new Error('未收到更换结果。若会话已失效，请尝试使用新密钥登录。');
       throw reason;
     } finally { active.rotating = false; setRotating(false); }
   }, [sessionToken, clearSession, loggingOut]);
@@ -216,7 +222,8 @@ export default function App() {
 
   return <ConfirmProvider>
     <AmbientBackground />
-    {sessionToken && status ? <Shell activePage={activePage} onNavigate={navigate} theme={theme} onTheme={toggleTheme} onLogout={logout} onSync={sync} onRefresh={refresh} status={status} state={state} canSync={canSync} syncing={syncing}>
+    {sessionToken && mustChangeAdminKey ? <Login key="initialize" busy={rotating} restoring={false} error={connectionError} theme={theme} onTheme={toggleTheme} onLogin={login} onInitialize={rotate} />
+    : sessionToken && status ? <Shell activePage={activePage} onNavigate={navigate} theme={theme} onTheme={toggleTheme} onLogout={logout} onSync={sync} onRefresh={refresh} status={status} state={state} canSync={canSync} syncing={syncing}>
       <AnimatePresence mode="wait" initial={false}><motion.div key={activePage} className="page-transition" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }}>{page}</motion.div></AnimatePresence>
       <CloudflareSetup open={setupOpen} onClose={() => setSetupOpen(false)} adminToken={sessionToken} status={status} onSaved={() => { notify('success', 'Cloudflare 已连接', '配置已保存，同步服务已启动。'); setSettingsRevision(value => value + 1); void refresh(); }} onUnauthorized={expireSession} />
       <Modal open={pendingPage !== null} onClose={() => setPendingPage(null)} title="放弃未保存的修改？" description="当前设置尚未应用，离开后这些修改将丢失。" footer={<><button className="button button-secondary" onClick={() => setPendingPage(null)}>继续编辑</button><button className="button button-danger" onClick={confirmNavigation}>放弃并离开</button></>}><p className="confirm-detail">如需保留修改，请返回设置页并点击“保存并应用”。</p></Modal>

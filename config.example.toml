@@ -1,4 +1,4 @@
-# 首次启动前运行 set-admin 生成管理员密钥。登录面板后填写 域名和 Cloudflare Token。
+# 首次启动时从服务日志获取初始化管理员密钥，登录更换后填写域名和 Cloudflare Token。
 admin_token = ""
 cloudflare_token = ""
 

@@ -89,7 +89,7 @@ impl Config {
         })?;
         ensure!(
             config.admin_token.is_empty() || credentials::valid_admin_hash(&config.admin_token),
-            "admin_token 必须为空或由 set-admin 生成，请从配置中移除明文"
+            "admin_token 必须为空或为服务保存的管理员密钥哈希，请从配置中移除明文"
         );
         ensure!(
             config.cloudflare_token.is_empty()

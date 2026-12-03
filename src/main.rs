@@ -11,7 +11,6 @@ mod tunnel_api;
 use std::{
     env,
     future::IntoFuture,
-    io::IsTerminal,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
     process::ExitCode,
@@ -335,17 +334,7 @@ async fn main() -> ExitCode {
 async fn run() -> Result<()> {
     let started_at = chrono::Local::now();
     let mut args = env::args_os().skip(1).peekable();
-    let command = match args.peek().and_then(|arg| arg.to_str()) {
-        Some("set-admin") => {
-            args.next();
-            Some("set-admin")
-        }
-        Some("set-cloudflare") => {
-            args.next();
-            Some("set-cloudflare")
-        }
-        _ => None,
-    };
+    let set_cloudflare = args.next_if(|arg| arg == "set-cloudflare").is_some();
     let path = args
         .next()
         .map_or_else(|| PathBuf::from("config.toml"), PathBuf::from);
@@ -354,27 +343,20 @@ async fn run() -> Result<()> {
         .map_or_else(|| path.with_extension("key"), PathBuf::from);
     anyhow::ensure!(
         args.next().is_none(),
-        "用法: cloudflare-panel [set-admin|set-cloudflare] [config.toml] [cloudflare.key]"
+        "用法: cloudflare-panel [set-cloudflare] [config.toml] [cloudflare.key]"
     );
-    match command {
-        Some("set-admin") => {
-            anyhow::ensure!(
-                std::io::stdout().is_terminal(),
-                "请在交互式终端运行 set-admin"
-            );
-            let token = credentials::set_admin(&path)?;
-            println!("管理员密钥（仅显示一次，请保存）: {token}");
-            return Ok(());
-        }
-        Some("set-cloudflare") => {
-            credentials::set_cloudflare(&path, &key_path)?;
-            Info.log(format_args!("已加密保存 Cloudflare API Token"));
-            return Ok(());
-        }
-        _ => {}
+    if set_cloudflare {
+        credentials::set_cloudflare(&path, &key_path)?;
+        Info.log(format_args!("已加密保存 Cloudflare API Token"));
+        return Ok(());
     }
 
-    let mut config = credentials::load_for_startup(&path)?;
+    let (mut config, initial_key) = credentials::load_for_startup(&path)?;
+    if let Some(token) = initial_key {
+        Info.log(format_args!(
+            "初始化管理员密钥（仅记录一次，首次登录后必须更换）: {token}"
+        ));
+    }
     let cloudflare_token = if config.cloudflare_ready() {
         Some(credentials::decrypt_cloudflare(
             &config.cloudflare_token,
@@ -802,7 +784,8 @@ struct AdminTokenOutput {
 #[derive(Serialize)]
 struct LoginOutput {
     session: String,
-    status: Status,
+    status: Option<Status>,
+    must_change_admin_key: bool,
 }
 
 async fn login_endpoint(
@@ -816,7 +799,12 @@ async fn login_endpoint(
     }
     let session = AdminAuth::new_session_token().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     auth.insert_session(&session);
-    Ok(Json(LoginOutput { session, status }))
+    let must_change_admin_key = credentials::is_initial_admin(auth.stored_hash());
+    Ok(Json(LoginOutput {
+        session,
+        status: (!must_change_admin_key).then_some(status),
+        must_change_admin_key,
+    }))
 }
 
 async fn logout_endpoint(
@@ -848,6 +836,9 @@ async fn rotate_admin_endpoint(
             let mut auth = app.admin_auth.lock().await;
             if admin.0 != auth.stored_hash() {
                 return Err(StatusCode::UNAUTHORIZED);
+            }
+            if credentials::is_initial_admin(auth.stored_hash()) && custom.is_none() {
+                return Err(StatusCode::BAD_REQUEST);
             }
 
             if admin.1.is_some()
@@ -895,7 +886,7 @@ async fn rotate_admin_endpoint(
 #[derive(Clone)]
 struct AuthenticatedAdmin(String, Option<[u8; 32]>);
 
-async fn require_admin(State(app): State<Arc<App>>, mut request: Request, next: Next) -> Response {
+async fn require_admin(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
     if let Some(token) = authorization(request.headers(), "Session ") {
         let admin = {
             let auth = app.admin_auth.lock().await;
@@ -905,8 +896,7 @@ async fn require_admin(State(app): State<Arc<App>>, mut request: Request, next: 
         let Some(admin) = admin else {
             return StatusCode::UNAUTHORIZED.into_response();
         };
-        request.extensions_mut().insert(admin);
-        return next.run(request).await;
+        return authorize_admin(admin, request, next).await;
     }
     let Some(token) = admin_token(request.headers()) else {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -935,6 +925,20 @@ async fn require_admin(State(app): State<Arc<App>>, mut request: Request, next: 
         Ok(Err(Rejection::Invalid)) => return StatusCode::UNAUTHORIZED.into_response(),
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
+    authorize_admin(admin, request, next).await
+}
+
+async fn authorize_admin(admin: AuthenticatedAdmin, mut request: Request, next: Next) -> Response {
+    if credentials::is_initial_admin(&admin.0) {
+        let allowed = match (request.method().as_str(), request.uri().path()) {
+            ("POST", "/api/session") => admin.1.is_none(),
+            ("DELETE", "/api/session") | ("POST", "/api/admin-token") => admin.1.is_some(),
+            _ => false,
+        };
+        if !allowed {
+            return StatusCode::PRECONDITION_REQUIRED.into_response();
+        }
+    }
     request.extensions_mut().insert(admin);
     next.run(request).await
 }

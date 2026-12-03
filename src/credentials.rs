@@ -14,14 +14,9 @@ use crate::config::{Config, write_private};
 
 const CUSTOM_ADMIN_PREFIX: &str = "argon2id:v1:";
 const ADMIN_PREFIX: &str = "sha256:v1:";
+const INITIAL_ADMIN_PREFIX: &str = "initial:sha256:v1:";
 const CLOUDFLARE_PREFIX: &str = "xchacha20poly1305:v1:";
 const CLOUDFLARE_CONTEXT: &[u8] = b"ddns-rs cloudflare_token v1";
-
-pub fn set_admin(path: &Path) -> Result<String> {
-    let _lock = lock_configuration(path)?;
-    Config::read_or_create(path)?;
-    generate_admin(path).map(|(token, _)| token)
-}
 
 pub fn rotate_admin(
     path: &Path,
@@ -33,7 +28,7 @@ pub fn rotate_admin(
         return Ok(None);
     }
     let Some(token) = custom else {
-        return generate_admin(path).map(Some);
+        return generate_admin(path, ADMIN_PREFIX).map(Some);
     };
     ensure!(valid_custom_admin(&token), "管理员密钥格式无效");
     let salt = random_bytes::<16>()?;
@@ -47,23 +42,30 @@ pub fn rotate_admin(
     Ok(Some((token, stored)))
 }
 
-pub fn load_for_startup(path: &Path) -> Result<Config> {
+pub fn load_for_startup(path: &Path) -> Result<(Config, Option<String>)> {
     let _lock = lock_configuration(path)?;
     let mut config = Config::read_or_create(path)?;
     config.validate()?;
-    ensure!(
-        !config.admin_token.is_empty(),
-        "请先在交互式终端运行 set-admin 初始化管理员密钥"
-    );
-    Ok(config)
+    let initial_key = if config.admin_token.is_empty() {
+        let (token, stored) = generate_admin(path, INITIAL_ADMIN_PREFIX)?;
+        config.admin_token = stored;
+        Some(token)
+    } else {
+        None
+    };
+    Ok((config, initial_key))
 }
 
-fn generate_admin(path: &Path) -> Result<(String, String)> {
+fn generate_admin(path: &Path, prefix: &str) -> Result<(String, String)> {
     let token = URL_SAFE_NO_PAD.encode(random_bytes::<32>()?);
     let hash = URL_SAFE_NO_PAD.encode(Sha256::digest(token.as_bytes()));
-    let stored = format!("{ADMIN_PREFIX}{hash}");
+    let stored = format!("{prefix}{hash}");
     Config::save_fields(path, &[("admin_token", stored.as_str().into())])?;
     Ok((token, stored))
+}
+
+pub fn is_initial_admin(stored: &str) -> bool {
+    stored.starts_with(INITIAL_ADMIN_PREFIX)
 }
 
 pub fn valid_admin_hash(stored: &str) -> bool {
@@ -93,7 +95,11 @@ pub fn verify_admin(stored: &str, token: &str) -> bool {
 
 fn admin_hash(stored: &str) -> Option<[u8; 32]> {
     URL_SAFE_NO_PAD
-        .decode(stored.strip_prefix(ADMIN_PREFIX)?)
+        .decode(
+            stored
+                .strip_prefix(ADMIN_PREFIX)
+                .or_else(|| stored.strip_prefix(INITIAL_ADMIN_PREFIX))?,
+        )
         .ok()?
         .try_into()
         .ok()

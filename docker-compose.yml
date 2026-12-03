@@ -1,7 +1,7 @@
 services:
-  ddns-rs:
+  cloudflare-panel:
     image: ghcr.io/lovely-02/cloudflare-panel:latest
-    container_name: ddns-rs
+    container_name: cloudflare-panel
     network_mode: host
     restart: always
     volumes:
