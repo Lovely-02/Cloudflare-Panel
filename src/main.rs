@@ -4,6 +4,7 @@ mod config;
 mod credentials;
 mod database;
 mod ddns;
+mod diagnostics;
 mod dns_api;
 mod history;
 mod logging;
@@ -456,6 +457,7 @@ async fn run() -> Result<()> {
     let worker = tokio::spawn(Arc::clone(&app).schedule(updates));
 
     let api = Router::new()
+        .merge(diagnostics::routes())
         .merge(dns_api::routes())
         .merge(cloudflare_api::routes())
         .merge(tunnel_api::routes())

@@ -9,6 +9,7 @@ import { ConfirmProvider, Modal, PageHeading, ToastViewport } from './components
 import { Overview } from './pages/Overview';
 import { Records } from './pages/Records';
 import { CloudflareSetup, Settings } from './pages/Settings';
+import { Operations } from './pages/Operations';
 import { Security } from './pages/Security';
 import { CloudDns } from './pages/CloudDns';
 import { CustomHostnames } from './pages/CustomHostnames';
@@ -20,7 +21,7 @@ import { serviceState } from './lib/utils';
 import type { DdnsStatus, PageId, Theme, ToastItem, ToastTone } from './types';
 
 interface Session { controller: AbortController; refresh: () => Promise<void>; rotating: boolean }
-const pageIds: PageId[] = ['overview', 'sync', 'dns', 'tunnels', 'hostnames', 'settings', 'security'];
+const pageIds: PageId[] = ['overview', 'sync', 'dns', 'tunnels', 'hostnames', 'logs', 'settings', 'security'];
 function pageFromHash(): PageId {
   const value = window.location.hash.replace(/^#\/?/u, '') as PageId;
   return pageIds.includes(value) ? value : 'overview';
@@ -213,6 +214,7 @@ export default function App() {
   if (activePage === 'overview') page = <Overview token={sessionToken ?? ''} onUnauthorized={expireSession} status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onNavigate={navigate} onSetup={openSetup} notifyCopy={message => notify('success', message)} />;
   else if (activePage === 'sync') page = <Records token={sessionToken ?? ''} onUnauthorized={expireSession} status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onSetup={openSetup} notify={(title, description) => notify('success', title, description)} />;
   else if (activePage === 'settings') page = <Settings key={settingsRevision} adminToken={sessionToken ?? ''} status={status} onUnauthorized={expireSession} onSaved={refresh} onSetup={openSetup} notify={notify} onDirtyChange={setSettingsDirty} />;
+  else if (activePage === 'logs') page = <Operations token={sessionToken ?? ''} onUnauthorized={expireSession} />;
   else if (activePage === 'security') page = <Security rotating={rotating} onRotate={rotate} notify={notify} />;
   else if (activePage === 'dns') page = <ResourcePage title="DNS 记录" description="查看、筛选并编辑当前 Zone 中的 Cloudflare 解析记录。">{cloudflarePage(<CloudDns token={sessionToken ?? ''} onUnauthorized={expireSession} />)}</ResourcePage>;
   else if (activePage === 'tunnels') page = <TunnelWorkspace token={sessionToken ?? ''} configured={!!status?.cloudflare_configured} loading={!status} onSetup={openSetup} onUnauthorized={expireSession} />;

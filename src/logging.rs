@@ -10,6 +10,10 @@ use crate::database::Database;
 
 static DATABASE: OnceLock<Database> = OnceLock::new();
 
+pub(crate) fn database() -> Option<Database> {
+    DATABASE.get().cloned()
+}
+
 pub(crate) fn init(database: Database) {
     let _result = DATABASE.set(database);
 }

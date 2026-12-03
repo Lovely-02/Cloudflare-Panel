@@ -86,6 +86,10 @@ impl History {
         })
     }
 
+    pub(crate) fn webhook_client(&self) -> Client {
+        self.client.clone()
+    }
+
     pub(crate) async fn record(&mut self, entry: Entry, config: &Config) {
         let url = config.webhook_url.as_deref();
         let target = url.map(|url| Sha256::digest(url).into());

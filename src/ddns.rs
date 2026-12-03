@@ -151,7 +151,7 @@ impl Ddns {
         anyhow::bail!("公网 IPv4 获取失败，首选和备用地址均不可用");
     }
 
-    async fn ip_from(&self, endpoint: &str) -> Result<Ipv4Addr> {
+    pub(crate) async fn ip_from(&self, endpoint: &str) -> Result<Ipv4Addr> {
         let mut response = self
             .ip_client
             .get(endpoint)
@@ -229,6 +229,11 @@ impl Ddns {
             [zone] => Ok(Some(zone.id.clone())),
             _ => anyhow::bail!("找到多个名为 {name} 的 Cloudflare Zone"),
         }
+    }
+
+    pub(crate) async fn check_zone_access(&self) -> Result<()> {
+        let setup = self.setup.as_ref().context("Cloudflare 尚未配置")?;
+        self.validate_cloudflare_token(setup).await
     }
 
     async fn validate_cloudflare_token(&self, setup: &CloudflareSetup) -> Result<()> {

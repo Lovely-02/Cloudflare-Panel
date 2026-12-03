@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren, ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Activity, Command, Globe2, LayoutDashboard, ListTree, LogOut, Menu, Moon, Network, RefreshCw, Search, Settings2, ShieldCheck, Sun, X, Zap } from 'lucide-react';
+import { Activity, Command, FileText, Globe2, LayoutDashboard, ListTree, LogOut, Menu, Moon, Network, RefreshCw, Search, Settings2, ShieldCheck, Sun, X, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { DdnsStatus, PageId, ServiceState, Theme } from '../types';
 import { Brand } from './Ambient';
@@ -19,6 +19,7 @@ const navGroups: { label: string; items: NavItem[] }[] = [
     { id: 'hostnames', label: '自定义主机名', caption: '证书与回退源', icon: Globe2 },
   ] },
   { label: '系统', items: [
+    { id: 'logs', label: '运行日志', caption: '应用日志与连接诊断', icon: FileText },
     { id: 'settings', label: '服务设置', caption: '同步与网络配置', icon: Settings2 },
     { id: 'security', label: '安全', caption: '管理员访问凭据', icon: ShieldCheck },
   ] },
