@@ -6,6 +6,14 @@ use std::{
 
 use chrono::Local;
 
+use crate::database::Database;
+
+static DATABASE: OnceLock<Database> = OnceLock::new();
+
+pub(crate) fn init(database: Database) {
+    let _result = DATABASE.set(database);
+}
+
 #[derive(Clone, Copy)]
 pub enum Level {
     Info,
@@ -31,6 +39,23 @@ impl Level {
     }
 
     pub fn log(self, message: fmt::Arguments<'_>) {
+        self.console(message);
+        if let Some(database) = DATABASE.get() {
+            let result = database.connection().execute(
+                "INSERT INTO logs (timestamp, level, message) VALUES (?1, ?2, ?3)",
+                (
+                    chrono::Utc::now().to_rfc3339(),
+                    self.label(),
+                    message.to_string(),
+                ),
+            );
+            if let Err(error) = result {
+                Self::Warn.console(format_args!("无法保存应用日志: {error}"));
+            }
+        }
+    }
+
+    pub(crate) fn console(self, message: fmt::Arguments<'_>) {
         static COLOR: OnceLock<bool> = OnceLock::new();
         let stderr = io::stderr();
         let color =

@@ -1,11 +1,4 @@
-use std::{
-    fs,
-    io::ErrorKind,
-    net::Ipv4Addr,
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
-};
+use std::{net::Ipv4Addr, sync::Arc, time::Duration};
 
 use anyhow::Result;
 use axum::{
@@ -13,14 +6,11 @@ use axum::{
     extract::{Query, State},
 };
 use reqwest::{Client, redirect::Policy};
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{
-    App, RecordStatus,
-    config::{Config, write_private},
-    logging::Level::Warn,
-};
+use crate::{App, RecordStatus, config::Config, database::Database, logging::Level::Warn};
 
 const RETENTION: usize = 200;
 
@@ -46,7 +36,7 @@ enum Event {
     Recovery,
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 struct Alert {
     target: Option<[u8; 32]>,
     failures: u32,
@@ -68,35 +58,21 @@ impl Alert {
     }
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone)]
 struct Journal {
     entries: Vec<Entry>,
     alert: Alert,
 }
 
 pub(crate) struct History {
-    path: PathBuf,
+    database: Database,
     journal: Journal,
     client: Client,
 }
 
 impl History {
-    pub(crate) fn load(config_path: &Path) -> Result<Self> {
-        let mut path = config_path.as_os_str().to_os_string();
-        path.push(".ddns-history.json");
-        let path = PathBuf::from(path);
-        let mut journal: Journal = match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
-                Warn.log(format_args!("同步历史无法读取，将从空历史开始: {error}"));
-                Journal::default()
-            }),
-            Err(error) if error.kind() == ErrorKind::NotFound => Journal::default(),
-            Err(error) => {
-                Warn.log(format_args!("同步历史无法读取: {error}"));
-                Journal::default()
-            }
-        };
-        journal.entries.truncate(RETENTION);
+    pub(crate) fn load(database: Database) -> Result<Self> {
+        let journal = Journal::load(&database)?;
         let client = Client::builder()
             .https_only(true)
             .no_proxy()
@@ -104,7 +80,7 @@ impl History {
             .timeout(Duration::from_secs(8))
             .build()?;
         Ok(Self {
-            path,
+            database,
             journal,
             client,
         })
@@ -159,19 +135,62 @@ impl History {
     }
 
     async fn persist(&self) {
-        let bytes = match serde_json::to_vec(&self.journal) {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                Warn.log(format_args!("无法编码同步历史: {error}"));
-                return;
-            }
-        };
-        let path = self.path.clone();
-        match tokio::task::spawn_blocking(move || write_private(&path, &bytes, true)).await {
+        let journal = self.journal.clone();
+        let database = self.database.clone();
+        match tokio::task::spawn_blocking(move || journal.save(&database)).await {
             Ok(Ok(())) => {}
             Ok(Err(error)) => Warn.log(format_args!("无法保存同步历史: {error:#}")),
             Err(error) => Warn.log(format_args!("同步历史保存任务失败: {error}")),
         }
+    }
+}
+
+impl Journal {
+    fn load(database: &Database) -> Result<Self> {
+        let connection = database.connection();
+        let alert: Option<String> = connection
+            .query_row(
+                "SELECT state_json FROM sync_alert WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let alert = alert
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()?
+            .unwrap_or_default();
+        let mut statement =
+            connection.prepare("SELECT entry_json FROM sync_history ORDER BY id DESC LIMIT ?1")?;
+        let rows =
+            statement.query_map([i64::try_from(RETENTION)?], |row| row.get::<_, String>(0))?;
+        let entries = rows
+            .map(|row| Ok(serde_json::from_str(&row?)?))
+            .collect::<Result<_>>()?;
+        Ok(Self { entries, alert })
+    }
+
+    fn save(&self, database: &Database) -> Result<()> {
+        let mut connection = database.connection();
+        let transaction = connection.transaction()?;
+        transaction.execute("DELETE FROM sync_history", [])?;
+        {
+            let mut insert = transaction
+                .prepare("INSERT INTO sync_history (checked_at, entry_json) VALUES (?1, ?2)")?;
+            for entry in self.entries.iter().rev() {
+                insert.execute((
+                    i64::try_from(entry.checked_at)?,
+                    serde_json::to_string(entry)?,
+                ))?;
+            }
+        }
+        transaction.execute(
+            "INSERT INTO sync_alert (id, state_json) VALUES (1, ?1)
+             ON CONFLICT(id) DO UPDATE SET state_json = excluded.state_json",
+            [serde_json::to_string(&self.alert)?],
+        )?;
+        transaction.commit()?;
+        Ok(())
     }
 }
 
@@ -194,7 +213,7 @@ pub(crate) async fn endpoint(
 
 #[cfg(test)]
 mod tests {
-    use super::{Alert, Entry, Event, History, RETENTION};
+    use super::{Alert, Database, Entry, Event, History, RETENTION};
     use crate::{RecordStatus, config::Config, ddns::Outcome};
 
     #[tokio::test]
@@ -202,7 +221,6 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("config.toml");
         let config = Config::read_or_create(&path).unwrap();
-        let mut history = History::load(&path).unwrap();
         let entry = Entry {
             checked_at: 100,
             manual: false,
@@ -210,6 +228,8 @@ mod tests {
             error: Some("检测失败".to_owned()),
             records: Vec::new(),
         };
+        let mut history = History::load(Database::open(&path).unwrap()).unwrap();
+        assert!(history.journal.entries.is_empty());
         history.journal.entries = vec![entry; RETENTION];
         history
             .record(
@@ -229,7 +249,7 @@ mod tests {
             .await;
         drop(history);
 
-        let reloaded = History::load(&path).unwrap();
+        let reloaded = History::load(Database::open(&path).unwrap()).unwrap();
         let entries = &reloaded.journal.entries;
         assert_eq!(entries.len(), RETENTION);
         assert_eq!(entries[0].checked_at, 200);

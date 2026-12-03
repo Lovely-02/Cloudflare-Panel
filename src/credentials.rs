@@ -22,22 +22,26 @@ pub fn rotate_admin(
     path: &Path,
     expected_hash: &str,
     custom: Option<String>,
+    before_save: impl FnOnce(&str) -> Result<()>,
 ) -> Result<Option<(String, String)>> {
     let _lock = lock_configuration(path)?;
     if Config::read_or_create(path)?.admin_token != expected_hash {
         return Ok(None);
     }
-    let Some(token) = custom else {
-        return generate_admin(path, ADMIN_PREFIX).map(Some);
+    let (token, stored) = if let Some(token) = custom {
+        ensure!(valid_custom_admin(&token), "管理员密钥格式无效");
+        let salt = random_bytes::<16>()?;
+        let hash = custom_admin_digest(&token, &salt)?;
+        let stored = format!(
+            "{CUSTOM_ADMIN_PREFIX}{}:{}",
+            URL_SAFE_NO_PAD.encode(salt),
+            URL_SAFE_NO_PAD.encode(hash)
+        );
+        (token, stored)
+    } else {
+        generate_admin(ADMIN_PREFIX)?
     };
-    ensure!(valid_custom_admin(&token), "管理员密钥格式无效");
-    let salt = random_bytes::<16>()?;
-    let hash = custom_admin_digest(&token, &salt)?;
-    let stored = format!(
-        "{CUSTOM_ADMIN_PREFIX}{}:{}",
-        URL_SAFE_NO_PAD.encode(salt),
-        URL_SAFE_NO_PAD.encode(hash)
-    );
+    before_save(&stored)?;
     Config::save_fields(path, &[("admin_token", stored.as_str().into())])?;
     Ok(Some((token, stored)))
 }
@@ -47,7 +51,8 @@ pub fn load_for_startup(path: &Path) -> Result<(Config, Option<String>)> {
     let mut config = Config::read_or_create(path)?;
     config.validate()?;
     let initial_key = if config.admin_token.is_empty() {
-        let (token, stored) = generate_admin(path, INITIAL_ADMIN_PREFIX)?;
+        let (token, stored) = generate_admin(INITIAL_ADMIN_PREFIX)?;
+        Config::save_fields(path, &[("admin_token", stored.as_str().into())])?;
         config.admin_token = stored;
         Some(token)
     } else {
@@ -56,11 +61,10 @@ pub fn load_for_startup(path: &Path) -> Result<(Config, Option<String>)> {
     Ok((config, initial_key))
 }
 
-fn generate_admin(path: &Path, prefix: &str) -> Result<(String, String)> {
+fn generate_admin(prefix: &str) -> Result<(String, String)> {
     let token = URL_SAFE_NO_PAD.encode(random_bytes::<32>()?);
     let hash = URL_SAFE_NO_PAD.encode(Sha256::digest(token.as_bytes()));
     let stored = format!("{prefix}{hash}");
-    Config::save_fields(path, &[("admin_token", stored.as_str().into())])?;
     Ok((token, stored))
 }
 

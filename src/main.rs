@@ -2,6 +2,7 @@ mod admin_auth;
 mod cloudflare_api;
 mod config;
 mod credentials;
+mod database;
 mod ddns;
 mod dns_api;
 mod history;
@@ -40,6 +41,7 @@ use tokio_util::task::TaskTracker;
 
 use admin_auth::{AdminAuth, Rejection};
 use config::{Config, Settings};
+use database::Database;
 use ddns::{Ddns, Outcome};
 use logging::Level::{Error, Info, Warn};
 
@@ -381,10 +383,12 @@ async fn run() -> Result<()> {
 
     let (mut config, initial_key) = credentials::load_for_startup(&path)?;
     if let Some(token) = initial_key {
-        Info.log(format_args!(
+        Info.console(format_args!(
             "初始化管理员密钥（仅记录一次，首次登录后必须更换）: {token}"
         ));
     }
+    let database = Database::open(&path)?;
+    logging::init(database.clone());
     let cloudflare_token = if config.cloudflare_ready() {
         Some(credentials::decrypt_cloudflare(
             &config.cloudflare_token,
@@ -414,11 +418,11 @@ async fn run() -> Result<()> {
             .collect(),
     };
     let admin_hash = std::mem::take(&mut config.admin_token);
-    let history = history::History::load(&path)?;
+    let history = history::History::load(database.clone())?;
     let (ddns, updates) = watch::channel(Arc::new(Ddns::new(config, cloudflare_token)?));
     let (listener_updates, pending_listeners) = mpsc::unbounded_channel();
     let app = Arc::new(App {
-        admin_auth: Arc::new(Mutex::new(AdminAuth::new(admin_hash))),
+        admin_auth: Arc::new(Mutex::new(AdminAuth::new(admin_hash, database))),
         admin_checks: Arc::new(Semaphore::new(MAX_PENDING_ADMIN_CHECKS)),
         ddns,
         listener: listener_updates,
@@ -873,12 +877,14 @@ async fn login_endpoint(
     Extension(admin): Extension<AuthenticatedAdmin>,
 ) -> Result<Json<LoginOutput>, StatusCode> {
     let status = app.status.lock().await.clone();
-    let mut auth = app.admin_auth.lock().await;
+    let auth = app.admin_auth.lock().await;
     if admin.1.is_some() || admin.0 != auth.stored_hash() {
         return Err(StatusCode::UNAUTHORIZED);
     }
     let session = AdminAuth::new_session_token().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    auth.insert_session(&session);
+    auth.insert_session(&session)
+        .map_err(session_storage_error)?;
+    Info.log(format_args!("管理员已登录"));
     let must_change_admin_key = credentials::is_initial_admin(auth.stored_hash());
     Ok(Json(LoginOutput {
         session,
@@ -892,9 +898,17 @@ async fn logout_endpoint(
     Extension(admin): Extension<AuthenticatedAdmin>,
 ) -> StatusCode {
     if let Some(id) = admin.1 {
-        app.admin_auth.lock().await.revoke_session(&id);
+        if let Err(error) = app.admin_auth.lock().await.revoke_session(&id) {
+            return session_storage_error(error);
+        }
+        Info.log(format_args!("管理员已退出登录"));
     }
     StatusCode::NO_CONTENT
+}
+
+fn session_storage_error(error: rusqlite::Error) -> StatusCode {
+    Error.log(format_args!("无法访问登录会话: {error}"));
+    StatusCode::INTERNAL_SERVER_ERROR
 }
 
 async fn rotate_admin_endpoint(
@@ -913,7 +927,7 @@ async fn rotate_admin_endpoint(
     tasks
         .spawn(async move {
             let _write = app.settings_write.lock().await;
-            let mut auth = app.admin_auth.lock().await;
+            let auth = Arc::clone(&app.admin_auth).lock_owned().await;
             if admin.0 != auth.stored_hash() {
                 return Err(StatusCode::UNAUTHORIZED);
             }
@@ -933,23 +947,27 @@ async fn rotate_admin_endpoint(
                 .map(|_| AdminAuth::new_session_token())
                 .transpose()
                 .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-            let expected_hash = auth.stored_hash().to_owned();
             let path = app.config_path.clone();
+            let pending = session.clone();
             match tokio::task::spawn_blocking(move || {
-                credentials::rotate_admin(&path, &expected_hash, custom)
+                let rotated =
+                    credentials::rotate_admin(&path, auth.stored_hash(), custom, |stored| {
+                        if let Some(token) = pending.as_deref() {
+                            auth.insert_session_for(token, stored)?;
+                        }
+                        Ok(())
+                    });
+                (auth, rotated)
             })
             .await
             {
-                Ok(Ok(Some((token, stored)))) => {
+                Ok((mut auth, Ok(Some((token, stored))))) => {
                     auth.replace(stored, &token);
                     Info.log(format_args!("已通过面板更换管理员密钥"));
-                    if let Some(session) = &session {
-                        auth.insert_session(session);
-                    }
                     Ok(Json(AdminTokenOutput { token, session }))
                 }
-                Ok(Ok(None)) => Err(StatusCode::CONFLICT),
-                Ok(Err(error)) => {
+                Ok((_, Ok(None))) => Err(StatusCode::CONFLICT),
+                Ok((_, Err(error))) => {
                     Error.log(format_args!("无法保存管理员密钥: {error:#}"));
                     Err(StatusCode::INTERNAL_SERVER_ERROR)
                 }
@@ -970,8 +988,10 @@ async fn require_admin(State(app): State<Arc<App>>, request: Request, next: Next
     if let Some(token) = authorization(request.headers(), "Session ") {
         let admin = {
             let auth = app.admin_auth.lock().await;
-            auth.session(token)
-                .map(|id| AuthenticatedAdmin(auth.stored_hash().to_owned(), Some(id)))
+            match auth.session(token) {
+                Ok(id) => id.map(|id| AuthenticatedAdmin(auth.stored_hash().to_owned(), Some(id))),
+                Err(error) => return session_storage_error(error).into_response(),
+            }
         };
         let Some(admin) = admin else {
             return StatusCode::UNAUTHORIZED.into_response();

@@ -1,12 +1,18 @@
-/target
-
-/config.toml
-/config/
-/data/
+# Build outputs
+/target/
 /web/node_modules/
 /web/dist/
 
-/config.key
+# Local configuration and keys
+/config.toml
 /config.toml.lock
-*.ddns-history.json
+/config.key
+/config/
 /keys/
+
+# Runtime data
+/data/
+data.db
+data.db-journal
+data.db-shm
+data.db-wal

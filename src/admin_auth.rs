@@ -1,18 +1,19 @@
 use std::{collections::HashMap, net::IpAddr, time::Duration};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use rusqlite::OptionalExtension;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use tokio::time::Instant;
 
-use crate::credentials;
+use crate::{credentials, database::Database};
 
 const MAX_FAILURES: usize = 5;
 const FAILURE_WINDOW: Duration = Duration::from_secs(300);
 const COOLDOWN: Duration = Duration::from_secs(60);
 
-const SESSION_LIFETIME: Duration = Duration::from_secs(12 * 60 * 60);
-const MAX_SESSIONS: usize = 128;
+const SESSION_LIFETIME_SECONDS: i64 = 30 * 24 * 60 * 60;
+const MAX_SESSIONS: i64 = 128;
 
 const MAX_TRACKED_SOURCES: usize = 1024;
 
@@ -26,7 +27,7 @@ pub struct AdminAuth {
     stored_hash: String,
     verified: Option<[u8; 32]>,
     sources: HashMap<IpAddr, SourceFailures>,
-    sessions: HashMap<[u8; 32], Instant>,
+    database: Database,
 }
 
 pub enum Rejection {
@@ -35,12 +36,12 @@ pub enum Rejection {
 }
 
 impl AdminAuth {
-    pub fn new(stored_hash: String) -> Self {
+    pub fn new(stored_hash: String, database: Database) -> Self {
         Self {
             stored_hash,
             verified: None,
             sources: HashMap::new(),
-            sessions: HashMap::new(),
+            database,
         }
     }
 
@@ -49,7 +50,8 @@ impl AdminAuth {
     }
 
     pub fn replace(&mut self, stored_hash: String, token: &str) {
-        *self = Self::new(stored_hash);
+        self.stored_hash = stored_hash;
+        self.sources.clear();
         self.verified = Some(Sha256::digest(token).into());
     }
 
@@ -57,32 +59,55 @@ impl AdminAuth {
         Ok(URL_SAFE_NO_PAD.encode(credentials::random_bytes::<32>()?))
     }
 
-    pub fn insert_session(&mut self, token: &str) {
-        let now = Instant::now();
-        self.sessions.retain(|_, expires| *expires > now);
-        if self.sessions.len() >= MAX_SESSIONS
-            && let Some(oldest) = self
-                .sessions
-                .iter()
-                .min_by_key(|(_, expires)| *expires)
-                .map(|(id, _)| *id)
-        {
-            self.sessions.remove(&oldest);
-        }
-        self.sessions
-            .insert(Sha256::digest(token).into(), now + SESSION_LIFETIME);
+    pub fn insert_session(&self, token: &str) -> rusqlite::Result<()> {
+        self.insert_session_for(token, &self.stored_hash)
     }
 
-    pub fn session(&self, token: &str) -> Option<[u8; 32]> {
-        let id = Sha256::digest(token).into();
-        self.sessions
-            .get(&id)
-            .filter(|expires| **expires > Instant::now())
-            .map(|_| id)
+    pub(crate) fn insert_session_for(
+        &self,
+        token: &str,
+        stored_hash: &str,
+    ) -> rusqlite::Result<()> {
+        let now = chrono::Utc::now().timestamp();
+        let id: [u8; 32] = Sha256::digest(token).into();
+        let admin: [u8; 32] = Sha256::digest(stored_hash).into();
+        let mut connection = self.database.connection();
+        let transaction = connection.transaction()?;
+        transaction.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now])?;
+        transaction.execute(
+            "INSERT INTO sessions (token_hash, admin_fingerprint, expires_at) VALUES (?1, ?2, ?3)",
+            (
+                id.as_slice(),
+                admin.as_slice(),
+                now + SESSION_LIFETIME_SECONDS,
+            ),
+        )?;
+        transaction.execute(
+            "DELETE FROM sessions WHERE rowid IN (
+                SELECT rowid FROM sessions WHERE admin_fingerprint = ?1
+                ORDER BY expires_at DESC, rowid DESC LIMIT -1 OFFSET ?2
+            )",
+            (admin.as_slice(), MAX_SESSIONS),
+        )?;
+        transaction.commit()
     }
 
-    pub fn revoke_session(&mut self, id: &[u8; 32]) {
-        self.sessions.remove(id);
+    pub fn session(&self, token: &str) -> rusqlite::Result<Option<[u8; 32]>> {
+        let id: [u8; 32] = Sha256::digest(token).into();
+        let admin: [u8; 32] = Sha256::digest(&self.stored_hash).into();
+        self.database.connection().query_row(
+            "SELECT 1 FROM sessions WHERE token_hash = ?1 AND admin_fingerprint = ?2 AND expires_at > ?3",
+            (id.as_slice(), admin.as_slice(), chrono::Utc::now().timestamp()),
+            |_| Ok(id),
+        ).optional()
+    }
+
+    pub fn revoke_session(&self, id: &[u8; 32]) -> rusqlite::Result<()> {
+        self.database.connection().execute(
+            "DELETE FROM sessions WHERE token_hash = ?1",
+            [id.as_slice()],
+        )?;
+        Ok(())
     }
 
     pub fn matches_verified_key(&self, token: &str) -> bool {
@@ -140,33 +165,45 @@ impl AdminAuth {
 
 #[cfg(test)]
 mod tests {
-    use super::{AdminAuth, Instant};
+    use super::{AdminAuth, Database};
 
     #[test]
     fn sessions_can_be_revoked_and_expire() {
-        let mut auth = AdminAuth::new(String::new());
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.toml");
+        let auth = AdminAuth::new(String::new(), Database::open(&path).unwrap());
         let token = AdminAuth::new_session_token().unwrap();
         let other = AdminAuth::new_session_token().unwrap();
-        auth.insert_session(&token);
-        auth.insert_session(&other);
+        auth.insert_session(&token).unwrap();
+        auth.insert_session(&other).unwrap();
+        drop(auth);
+        let auth = AdminAuth::new(String::new(), Database::open(&path).unwrap());
 
-        let id = auth.session(&token).unwrap();
-        auth.revoke_session(&id);
-        assert!(auth.session(&token).is_none());
+        let id = auth.session(&token).unwrap().unwrap();
+        auth.revoke_session(&id).unwrap();
+        assert!(auth.session(&token).unwrap().is_none());
 
-        let other_id = auth.session(&other).unwrap();
-        auth.sessions.insert(other_id, Instant::now());
-        assert!(auth.session(&other).is_none());
+        let other_id = auth.session(&other).unwrap().unwrap();
+        auth.database
+            .connection()
+            .execute(
+                "UPDATE sessions SET expires_at = 0 WHERE token_hash = ?1",
+                [other_id.as_slice()],
+            )
+            .unwrap();
+        assert!(auth.session(&other).unwrap().is_none());
     }
 
     #[test]
     fn replacing_the_admin_key_invalidates_existing_sessions() {
-        let mut auth = AdminAuth::new(String::new());
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.toml");
+        let mut auth = AdminAuth::new(String::new(), Database::open(&path).unwrap());
         let token = AdminAuth::new_session_token().unwrap();
-        auth.insert_session(&token);
-        assert!(auth.session(&token).is_some());
+        auth.insert_session(&token).unwrap();
+        assert!(auth.session(&token).unwrap().is_some());
 
-        auth.replace(String::new(), "replacement");
-        assert!(auth.session(&token).is_none());
+        auth.replace("new hash".to_owned(), "replacement");
+        assert!(auth.session(&token).unwrap().is_none());
     }
 }
