@@ -91,9 +91,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: 💾 下载全部构建产物
+      - name: 💾 下载可执行文件归档
         uses: actions/download-artifact@v4
         with:
+          pattern: '${{ env.APP_NAME }}-*'
           path: artifacts
           merge-multiple: true
 
