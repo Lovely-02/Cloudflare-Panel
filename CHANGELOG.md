@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.1](https://github.com/Lovely-02/Cloudflare-Panel/compare/v0.2.0...v0.2.1) (2026-12-04)
+
+
+### 🐛 Bug 修复
+
+* 持久化 30 天登录会话 ([3c55f69](https://github.com/Lovely-02/Cloudflare-Panel/commit/3c55f69c0d572ba0612af4c5d8cb162908623641))
+
+
+### ⚡ 性能优化
+
+* 加速 Docker 多架构镜像构建 ([62eda47](https://github.com/Lovely-02/Cloudflare-Panel/commit/62eda47d5c0947767ec9eba687af47cbf74423b0))
+
 ## [0.2.0](https://github.com/Lovely-02/Cloudflare-Panel/compare/v0.1.0...v0.2.0) (2026-12-03)
 
 
