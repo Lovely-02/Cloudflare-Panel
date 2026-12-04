@@ -16,7 +16,7 @@ import { CustomHostnames } from './pages/CustomHostnames';
 import { PrivateRoutes } from './pages/PrivateRoutes';
 import { TunnelRoutes } from './pages/TunnelRoutes';
 import { Tunnels } from './pages/Tunnels';
-import { createSession, fetchStatus, readSession, requestSync, revokeSession, rotateAdminToken, saveSession } from './lib/api';
+import { createSession, fetchStatus, isSessionPersistent, readSession, removeSession, requestSync, revokeSession, rotateAdminToken, saveSession } from './lib/api';
 import { serviceState } from './lib/utils';
 import type { DdnsStatus, PageId, Theme, ToastItem, ToastTone } from './types';
 
@@ -95,11 +95,11 @@ export default function App() {
     finally { setLoginBusy(false); }
   };
   const clearSession = useCallback(() => {
-    saveSession(null);
+    if (sessionToken) removeSession(sessionToken);
     setMustChangeAdminKey(false);
     session.current?.controller.abort(); session.current = null;
     setSessionToken(null); setStatus(null); setSubmitting(false); setConnectionError(''); setSetupOpen(false); setLoginError(''); setToasts([]); setSettingsDirty(false); setPendingPage(null);
-  }, []);
+  }, [sessionToken]);
   const logout = async () => {
     if (!sessionToken || session.current?.rotating || loggingOut) return;
     setLoggingOut(true);
@@ -215,7 +215,7 @@ export default function App() {
   else if (activePage === 'sync') page = <Records token={sessionToken ?? ''} onUnauthorized={expireSession} status={status} connectionError={connectionError} syncing={submitting} onSync={sync} onSetup={openSetup} notify={(title, description) => notify('success', title, description)} />;
   else if (activePage === 'settings') page = <Settings key={settingsRevision} adminToken={sessionToken ?? ''} status={status} onUnauthorized={expireSession} onSaved={refresh} onSetup={openSetup} notify={notify} onDirtyChange={setSettingsDirty} />;
   else if (activePage === 'logs') page = <Operations token={sessionToken ?? ''} onUnauthorized={expireSession} />;
-  else if (activePage === 'security') page = <Security rotating={rotating} onRotate={rotate} notify={notify} />;
+  else if (activePage === 'security') page = <Security persistent={!!sessionToken && isSessionPersistent(sessionToken)} rotating={rotating} onRotate={rotate} notify={notify} />;
   else if (activePage === 'dns') page = <ResourcePage title="DNS 记录" description="查看、筛选并编辑当前 Zone 中的 Cloudflare 解析记录。">{cloudflarePage(<CloudDns token={sessionToken ?? ''} onUnauthorized={expireSession} />)}</ResourcePage>;
   else if (activePage === 'tunnels') page = <TunnelWorkspace token={sessionToken ?? ''} configured={!!status?.cloudflare_configured} loading={!status} onSetup={openSetup} onUnauthorized={expireSession} />;
   else page = <ResourcePage title="自定义主机名" description="管理 SaaS 主机名、证书验证状态与回退源。">{cloudflarePage(<CustomHostnames token={sessionToken ?? ''} onUnauthorized={expireSession} />)}</ResourcePage>;

@@ -5,14 +5,39 @@ export const authHeaders = (token: string): HeadersInit => ({ Authorization: `Se
 const sessionKey = 'cloudflare-panel-session';
 
 export function readSession(): string | null {
-  try { return sessionStorage.getItem(sessionKey); } catch { return null; }
+  try {
+    const token = localStorage.getItem(sessionKey);
+    if (token) return token;
+  } catch { /* Fall back to tab storage. */ }
+
+  try {
+    const token = sessionStorage.getItem(sessionKey);
+    if (token) saveSession(token);
+    return token;
+  } catch { return null; }
 }
 
-export function saveSession(token: string | null) {
+export function isSessionPersistent(token: string): boolean {
+  try { return localStorage.getItem(sessionKey) === token; } catch { return false; }
+}
+
+export function saveSession(token: string) {
   try {
-    if (token === null) sessionStorage.removeItem(sessionKey);
-    else sessionStorage.setItem(sessionKey, token);
-  } catch { /* Storage is optional. */ }
+    localStorage.setItem(sessionKey, token);
+  } catch {
+    try { sessionStorage.setItem(sessionKey, token); } catch { /* Storage is optional. */ }
+    return;
+  }
+  try { sessionStorage.removeItem(sessionKey); } catch { /* Storage is optional. */ }
+}
+
+export function removeSession(token: string) {
+  for (const name of ['localStorage', 'sessionStorage'] as const) {
+    try {
+      const storage = window[name];
+      if (storage.getItem(sessionKey) === token) storage.removeItem(sessionKey);
+    } catch { /* Storage is optional. */ }
+  }
 }
 
 export function createSession(adminKey: string, signal: AbortSignal) {

@@ -5,12 +5,13 @@ import type { ToastTone } from '../types';
 import { Modal, PageHeading } from '../components/UI';
 
 interface SecurityProps {
+  persistent: boolean;
   rotating: boolean;
   onRotate: (custom: string | null) => Promise<string>;
   notify: (tone: ToastTone, title: string, description?: string) => void;
 }
 
-export function Security({ rotating, onRotate, notify }: SecurityProps) {
+export function Security({ persistent, rotating, onRotate, notify }: SecurityProps) {
   const [custom, setCustom] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [visible, setVisible] = useState(false);
@@ -46,7 +47,7 @@ export function Security({ rotating, onRotate, notify }: SecurityProps) {
       </section>
       <aside className="security-side">
         <section className="glass-panel security-tips"><header><ShieldCheck size={18} /><h3>安全建议</h3></header><ul><li><span><Check size={13} /></span><div><strong>使用高强度唯一密钥</strong><p>避免与其他服务复用相同凭据。</p></div></li><li><span><Check size={13} /></span><div><strong>妥善保存新密钥</strong><p>建议使用可信的密码管理器。</p></div></li><li><span><Check size={13} /></span><div><strong>定期轮换访问凭据</strong><p>怀疑泄露时请立即更换密钥。</p></div></li></ul></section>
-        <section className="glass-panel session-card"><header><Fingerprint size={18} /><h3>当前会话</h3></header><div><span>访问身份</span><strong>Administrator</strong></div><div><span>认证状态</span><strong className="text-success"><i /> 已验证</strong></div><div><span>凭据存储</span><strong>仅当前内存</strong></div><footer><LockKeyhole size={13} /> 关闭页面后需重新验证</footer></section>
+        <section className="glass-panel session-card"><header><Fingerprint size={18} /><h3>当前会话</h3></header><div><span>访问身份</span><strong>Administrator</strong></div><div><span>认证状态</span><strong className="text-success"><i /> 已验证</strong></div><div><span>会话存储</span><strong>{persistent ? '浏览器持久化' : '仅当前页面会话'}</strong></div><footer><LockKeyhole size={13} /> {persistent ? '登录后 30 天内可重新打开免登录' : '关闭页面后需重新验证'}</footer></section>
       </aside>
     </div>
     <Modal open={confirmAction !== null} onClose={() => { if (!rotating) setConfirmAction(null); }} title="更换管理员密钥？" eyebrow="SECURITY CONFIRMATION" className="confirm-modal" footer={<><button className="button button-ghost" onClick={() => setConfirmAction(null)} disabled={rotating}>取消</button><button className="button button-danger" onClick={rotate} disabled={rotating}>{rotating ? <LoaderCircle className="spin" size={17} /> : <RefreshCw size={16} />}确认更换</button></>}><div className="confirm-warning"><span><ShieldAlert size={26} /></span><div><strong>此操作会立即使旧密钥失效</strong><p>其他使用当前密钥的页面或客户端都需要重新登录。新密钥生效后，当前会话将自动完成切换。</p></div></div><div className="confirm-detail"><Clipboard size={16} /><span>{confirmAction === 'random' ? '系统将生成一个高强度随机密钥。' : '将使用你输入的自定义密钥。'}</span></div></Modal>
