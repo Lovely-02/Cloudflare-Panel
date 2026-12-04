@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/Lovely-02/Cloudflare-Panel/compare/v0.2.1...v0.2.2) (2026-12-04)
+
+
+### 🐛 Bug 修复
+
+* 仅下载发布归档 ([03845c1](https://github.com/Lovely-02/Cloudflare-Panel/commit/03845c1c533f985b8758249793168e5e0f3e3796))
+
 ## [0.2.1](https://github.com/Lovely-02/Cloudflare-Panel/compare/v0.2.0...v0.2.1) (2026-12-04)
 
 
