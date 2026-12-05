@@ -138,7 +138,7 @@ export async function listScopedCloudflare<T extends { id: string }>(
   token: string,
   onUnauthorized: () => void,
   input: Pick<ScopedCloudflareRequest, 'scope' | 'path' | 'resource'>,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ) {
   let resource = input.resource;
   const records: T[] = [];

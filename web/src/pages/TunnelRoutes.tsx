@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Modal, useConfirm } from '../components/UI';
-import { CloudflareRequestError, scopedCloudflare } from '../lib/api';
+import { CloudflareRequestError, listScopedCloudflare, scopedCloudflare } from '../lib/api';
 
 interface IngressRule {
   hostname?: string;
@@ -14,6 +14,15 @@ interface TunnelConfig {
   ingress?: IngressRule[];
   [key: string]: unknown;
 }
+
+interface DnsRecord {
+  id: string;
+  type: string;
+  content: string;
+  proxied?: boolean;
+}
+
+const normalizeHostname = (hostname: string) => hostname.toLowerCase().replace(/\.$/, '');
 
 export function TunnelRoutes({ token, tunnel, onBack, onUnauthorized }: {
   token: string;
@@ -60,23 +69,60 @@ export function TunnelRoutes({ token, tunnel, onBack, onUnauthorized }: {
     return () => controller.abort();
   }, [token, path, onUnauthorized, revision]);
 
-  const save = async (updated: IngressRule[]) => {
+  const save = async (updated: IngressRule[], hostname?: string) => {
     if (!snapshot || !ready) return;
     const last = updated.at(-1);
     if (!last || last.hostname || last.path) updated.push({ service: 'http_status:404' });
     setBusy(true);
     setActionError('');
+    let routeSaved = false;
     try {
+      let dnsZone: string | undefined;
+      const target = `${tunnel.id}.cfargotunnel.com`;
+      if (hostname) {
+        const { result: zone, resource } = await scopedCloudflare<{ name: string; account: { id: string } }>(
+          token, onUnauthorized, { scope: 'zone', method: 'GET', path: '' },
+        );
+        const domain = normalizeHostname(zone.name);
+        if (zone.account?.id !== snapshot.resource) {
+          throw new Error('Cloudflare 账户已变更，请刷新后重试。');
+        }
+        if (hostname === domain || hostname.endsWith(`.${domain}`)) {
+          const { records } = await listScopedCloudflare<DnsRecord>(token, onUnauthorized, {
+            scope: 'zone', resource, path: `dns_records?${new URLSearchParams({ 'name.exact': hostname })}`,
+          });
+          if (!records.some(record => record.type === 'CNAME' && record.proxied &&
+            normalizeHostname(record.content) === target)) {
+            if (records.some(record => ['A', 'AAAA', 'CNAME', 'NS'].includes(record.type))) {
+              throw new Error(`DNS 中已有与 ${hostname} 冲突的记录，请在 DNS 页面检查。`);
+            }
+            dnsZone = resource;
+          }
+        }
+      }
       await scopedCloudflare(token, onUnauthorized, {
         scope: 'account', method: 'PUT', path, resource: snapshot.resource,
         expected_config: { config: snapshot.config },
         body: { config: { ...snapshot.config, ingress: updated } },
       });
+      routeSaved = true;
+      if (dnsZone) {
+        await scopedCloudflare(token, onUnauthorized, {
+          scope: 'zone', method: 'POST', path: 'dns_records', resource: dnsZone,
+          body: { type: 'CNAME', name: hostname, content: target, proxied: true, ttl: 1 },
+        });
+      }
       setEditor(null);
-      setRevision(value => value + 1);
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      if (routeSaved) {
+        setEditor(null);
+        setActionError(`路由已保存，但 DNS 创建未确认。可编辑该路由并重新保存以重试。详情：${message}`);
+      } else {
+        setActionError(message);
+      }
     } finally {
+      if (routeSaved) setRevision(value => value + 1);
       setBusy(false);
     }
   };
@@ -85,14 +131,15 @@ export function TunnelRoutes({ token, tunnel, onBack, onUnauthorized }: {
     event.preventDefault();
     if (editor === null) return;
     const form = new FormData(event.currentTarget);
-    const hostname = String(form.get('hostname')).trim().toLowerCase();
+    const hostname = normalizeHostname(String(form.get('hostname')).trim());
     const routePath = String(form.get('path')).trim();
     const service = String(form.get('service')).trim();
     if (!hostname || !service) {
       setActionError('请输入主机名和源站地址。');
       return;
     }
-    if (rules.some((rule, index) => index !== editor && rule.hostname?.toLowerCase() === hostname && (rule.path ?? '') === routePath)) {
+    if (rules.some((rule, index) => index !== editor && rule.hostname &&
+      normalizeHostname(rule.hostname) === hostname && (rule.path ?? '') === routePath)) {
       setActionError('已存在相同主机名和路径的路由。');
       return;
     }
@@ -102,13 +149,13 @@ export function TunnelRoutes({ token, tunnel, onBack, onUnauthorized }: {
     else delete rule.path;
     if (editor === 'new') {
       const insertion = updated.findIndex(item => !item.path && (
-        !item.hostname || (!!routePath && item.hostname.toLowerCase() === hostname)
+        !item.hostname || (!!routePath && normalizeHostname(item.hostname) === hostname)
       ));
       updated.splice(insertion < 0 ? updated.length : insertion, 0, rule);
     } else {
       updated[editor] = rule;
     }
-    void save(updated);
+    void save(updated, hostname);
   };
 
   const current = typeof editor === 'number' ? rules[editor] : undefined;
@@ -122,7 +169,7 @@ export function TunnelRoutes({ token, tunnel, onBack, onUnauthorized }: {
         <button className="button button-primary" disabled={!ready} onClick={() => { setEditor('new'); setActionError(''); }}>添加路由</button>
       </div>
     </div>
-    <p className="cloud-feedback">发布域名需要在 DNS 页面配置指向 <code>{tunnel.id}.cfargotunnel.com</code> 的代理 CNAME。修改或删除路由后，可在 DNS 页面处理对应记录。</p>
+    <p className="cloud-feedback">保存路由时会为当前 DNS 区域内的主机名创建或复用代理 CNAME。其他区域的主机名需手动配置 DNS。删除路由或更换主机名后，可在 DNS 页面处理旧记录。</p>
     {loading && <p className="cloud-feedback" role="status">正在读取路由…</p>}
     {loadError && <p className="cloud-feedback" role="alert">{loadError}</p>}
     {actionError && editor === null && <p className="cloud-feedback" role="alert">{actionError}</p>}
