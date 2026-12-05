@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.2](https://github.com/Lovely-02/Cloudflare-Panel/compare/v0.2.1...v0.2.2) (2026-12-05)
+
+
+### 🐛 Bug 修复
+
+* 仅下载发布归档 ([03845c1](https://github.com/Lovely-02/Cloudflare-Panel/commit/03845c1c533f985b8758249793168e5e0f3e3796))
+* 保存隧道路由时自动创建 DNS 记录 ([9df9760](https://github.com/Lovely-02/Cloudflare-Panel/commit/9df9760c55ede54d01312fa8f75e4b90eaabc2e6))
+
 ## [0.2.1](https://github.com/Lovely-02/Cloudflare-Panel/compare/v0.2.0...v0.2.1) (2026-12-04)
 
 
