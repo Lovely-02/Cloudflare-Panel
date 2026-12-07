@@ -103,13 +103,15 @@ export default function App() {
   const logout = async () => {
     if (!sessionToken || session.current?.rotating || loggingOut) return;
     setLoggingOut(true);
+    let revoked = false;
     try {
       const response = await revokeSession(sessionToken, AbortSignal.timeout(10000));
-      if (!response.ok && response.status !== 401) throw new Error('logout');
-      clearSession();
+      revoked = response.ok || response.status === 401;
     } catch {
-      notify('error', '退出失败', '无法连接管理服务，请稍后重试。');
+      // The browser can sign out even when the server is unreachable.
     } finally {
+      clearSession();
+      if (!revoked) notify('error', '已退出当前浏览器', '服务端会话撤销未获确认。');
       setLoggingOut(false);
     }
   };
@@ -227,7 +229,7 @@ export default function App() {
       <AnimatePresence mode="wait" initial={false}><motion.div key={activePage} className="page-transition" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }}>{page}</motion.div></AnimatePresence>
       <CloudflareSetup open={setupOpen} onClose={() => setSetupOpen(false)} adminToken={sessionToken} status={status} onSaved={() => { notify('success', 'Cloudflare 已连接', '配置已保存，同步服务已启动。'); setSettingsRevision(value => value + 1); void refresh(); }} onUnauthorized={expireSession} />
       <Modal open={pendingPage !== null} onClose={() => setPendingPage(null)} title="放弃未保存的修改？" description="当前设置尚未应用，离开后这些修改将丢失。" footer={<><button className="button button-secondary" onClick={() => setPendingPage(null)}>继续编辑</button><button className="button button-danger" onClick={confirmNavigation}>放弃并离开</button></>}><p className="confirm-detail">如需保留修改，请返回设置页并点击“保存并应用”。</p></Modal>
-    </Shell> : <Login busy={loginBusy || !!sessionToken} restoring={!!sessionToken} error={sessionToken ? connectionError : loginError} theme={theme} onTheme={toggleTheme} onLogin={login} />}
+    </Shell> : <Login busy={loginBusy || !!sessionToken} restoring={!!sessionToken} error={sessionToken ? connectionError : loginError} theme={theme} onTheme={toggleTheme} onLogin={login} onRetry={sessionToken && connectionError ? refresh : undefined} />}
     <ToastViewport toasts={toasts} dismiss={dismissToast} />
   </ConfirmProvider>;
 }
