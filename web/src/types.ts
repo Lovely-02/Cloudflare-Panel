@@ -6,6 +6,7 @@ export interface DnsRecord {
   name: string;
   outcome: RecordOutcome | null;
   error: string | null;
+  details?: { content: string; ttl: number; proxied: boolean } | null;
 }
 
 export interface DdnsStatus {

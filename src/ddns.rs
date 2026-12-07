@@ -80,7 +80,15 @@ struct Zone {
 #[derive(Deserialize)]
 struct Record {
     id: String,
-    content: Ipv4Addr,
+    #[serde(flatten)]
+    details: RecordDetails,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub(crate) struct RecordDetails {
+    pub(crate) content: Ipv4Addr,
+    ttl: u32,
+    proxied: bool,
 }
 
 #[derive(Deserialize)]
@@ -246,7 +254,12 @@ impl Ddns {
         Ok(())
     }
 
-    pub async fn sync_record(&self, name: &str, ip: Ipv4Addr) -> Result<Outcome> {
+    pub(crate) async fn sync_record(
+        &self,
+        name: &str,
+        ip: Ipv4Addr,
+        details: &mut Option<RecordDetails>,
+    ) -> Result<Outcome> {
         let setup = self.setup.as_ref().context("Cloudflare 尚未配置")?;
         let response = self
             .request::<Vec<Record>>(self.cloudflare.get(setup.records_url.clone()).query(&[
@@ -267,22 +280,29 @@ impl Ddns {
 
         match records.as_slice() {
             [] => {
-                self.request::<Value>(self.cloudflare.post(setup.records_url.clone()).json(
-                    &json!({
-                        "type": "A", "name": name, "content": ip, "ttl": 1, "proxied": false
-                    }),
-                ))
-                .await
-                .context("创建 A 记录失败")?;
+                let request = self.cloudflare.post(setup.records_url.clone()).json(&json!({
+                    "type": "A", "name": name, "content": ip, "ttl": 1, "proxied": false
+                }));
+                let response = self
+                    .request::<RecordDetails>(request)
+                    .await
+                    .context("创建 A 记录失败")?;
+                *details = Some(response.result.context("Cloudflare 缺少已创建的 A 记录")?);
                 Ok(Outcome::Created)
             }
-            [record] if record.content == ip => Ok(Outcome::Unchanged),
             [record] => {
+                *details = Some(record.details);
+                if record.details.content == ip {
+                    return Ok(Outcome::Unchanged);
+                }
                 ensure!(valid_id(&record.id), "Cloudflare 返回无效记录 ID");
                 let url = self.dns_url(Some(&record.id))?;
-                self.request::<Value>(self.cloudflare.patch(url).json(&json!({ "content": ip })))
+                let request = self.cloudflare.patch(url).json(&json!({ "content": ip }));
+                let response = self
+                    .request::<RecordDetails>(request)
                     .await
                     .context("更新 A 记录失败")?;
+                *details = Some(response.result.context("Cloudflare 缺少已更新的 A 记录")?);
                 Ok(Outcome::Updated)
             }
             _ => anyhow::bail!("存在多条同名 A 记录，无法确定应更新哪一条"),

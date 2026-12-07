@@ -246,6 +246,7 @@ mod tests {
                         name: "example.com".to_owned(),
                         outcome: Some(Outcome::Updated),
                         error: None,
+                        details: None,
                     }],
                 },
                 &config,

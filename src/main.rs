@@ -43,7 +43,7 @@ use tokio_util::task::TaskTracker;
 use admin_auth::{AdminAuth, Rejection};
 use config::{Config, Settings};
 use database::Database;
-use ddns::{Ddns, Outcome};
+use ddns::{Ddns, Outcome, RecordDetails};
 use logging::Level::{Error, Info, Warn};
 
 const MAX_CONCURRENT_RECORDS: usize = 4;
@@ -125,6 +125,7 @@ struct RecordStatus {
     name: String,
     outcome: Option<Outcome>,
     error: Option<String>,
+    details: Option<RecordDetails>,
 }
 
 impl App {
@@ -204,6 +205,7 @@ impl App {
                 name: name.clone(),
                 outcome: None,
                 error: None,
+                details: None,
             })
             .collect();
         let address = ddns.config().bind();
@@ -312,6 +314,7 @@ impl App {
                             name: name.clone(),
                             outcome: None,
                             error: None,
+                            details: None,
                         })
                         .collect()
                 }),
@@ -327,7 +330,8 @@ impl App {
     }
 
     async fn sync_record(ddns: &Ddns, name: &str, ip: Ipv4Addr) -> RecordStatus {
-        let (outcome, error) = match ddns.sync_record(name, ip).await {
+        let mut details = None;
+        let (outcome, error) = match ddns.sync_record(name, ip, &mut details).await {
             Ok(outcome) => {
                 match outcome {
                     Outcome::Created | Outcome::Updated => {
@@ -347,6 +351,7 @@ impl App {
             name: name.to_owned(),
             outcome,
             error,
+            details,
         }
     }
 }
@@ -415,6 +420,7 @@ async fn run() -> Result<()> {
                 name: name.clone(),
                 outcome: None,
                 error: None,
+                details: None,
             })
             .collect(),
     };
