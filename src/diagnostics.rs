@@ -10,7 +10,7 @@ use futures_util::{StreamExt, stream};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
-use crate::{App, config::PRIMARY_IP_URL, logging};
+use crate::{App, ddns::Ddns, logging};
 
 pub(crate) fn routes() -> Router<Arc<App>> {
     Router::new()
@@ -76,35 +76,32 @@ struct Connections {
     zone_configured: bool,
 }
 
+async fn check_source(ddns: &Ddns, endpoint: &str) -> SourceCheck {
+    let host = Url::parse(endpoint)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned))
+        .unwrap_or_default();
+    match ddns.ip_from(endpoint).await {
+        Ok(ipv4) => SourceCheck {
+            host,
+            ipv4: Some(ipv4),
+            error: None,
+        },
+        Err(error) => SourceCheck {
+            host,
+            ipv4: None,
+            error: Some(error.to_string()),
+        },
+    }
+}
+
 async fn connections(State(app): State<Arc<App>>) -> Json<Connections> {
     let ddns = app.ddns.borrow().clone();
-    let endpoints = std::iter::once(PRIMARY_IP_URL.to_owned())
-        .chain(ddns.config().ip_urls.iter().cloned())
+    let checks = ddns
+        .ip_sources()
+        .map(|endpoint| check_source(&ddns, endpoint))
         .collect::<Vec<_>>();
-    let probes = stream::iter(endpoints)
-        .map(|endpoint| {
-            let ddns = &ddns;
-            async move {
-                let host = Url::parse(&endpoint)
-                    .ok()
-                    .and_then(|url| url.host_str().map(str::to_owned))
-                    .unwrap_or_default();
-                match ddns.ip_from(&endpoint).await {
-                    Ok(ipv4) => SourceCheck {
-                        host,
-                        ipv4: Some(ipv4),
-                        error: None,
-                    },
-                    Err(error) => SourceCheck {
-                        host,
-                        ipv4: None,
-                        error: Some(error.to_string()),
-                    },
-                }
-            }
-        })
-        .buffered(4)
-        .collect();
+    let probes = stream::iter(checks).buffered(4).collect();
     let (sources, zone) = tokio::join!(probes, ddns.check_zone_access());
     Json(Connections {
         sources,
@@ -126,7 +123,7 @@ async fn webhook(State(app): State<Arc<App>>) -> Result<Json<WebhookCheck>, Stat
         .webhook_url
         .as_deref()
         .ok_or(StatusCode::CONFLICT)?;
-    let client = app.history.lock().await.webhook_client();
+    let client = app.history.webhook_client();
     let status = client
         .post(url)
         .json(&serde_json::json!({

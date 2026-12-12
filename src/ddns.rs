@@ -138,15 +138,12 @@ impl Ddns {
         &self.config.domains
     }
 
-    pub async fn public_ipv4(&self) -> Result<Ipv4Addr> {
-        let endpoints = std::iter::once(PRIMARY_IP_URL)
-            .chain(self.config.ip_urls.iter().map(String::as_str))
-            .collect::<Vec<_>>();
-        self.first_public_ipv4(&endpoints).await
+    pub(crate) fn ip_sources(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(PRIMARY_IP_URL).chain(self.config.ip_urls.iter().map(String::as_str))
     }
 
-    async fn first_public_ipv4(&self, endpoints: &[&str]) -> Result<Ipv4Addr> {
-        for endpoint in endpoints {
+    pub async fn public_ipv4(&self) -> Result<Ipv4Addr> {
+        for endpoint in self.ip_sources() {
             match self.ip_from(endpoint).await {
                 Ok(ip) => return Ok(ip),
                 Err(error) => {
@@ -280,9 +277,12 @@ impl Ddns {
 
         match records.as_slice() {
             [] => {
-                let request = self.cloudflare.post(setup.records_url.clone()).json(&json!({
-                    "type": "A", "name": name, "content": ip, "ttl": 1, "proxied": false
-                }));
+                let request = self
+                    .cloudflare
+                    .post(setup.records_url.clone())
+                    .json(&json!({
+                        "type": "A", "name": name, "content": ip, "ttl": 1, "proxied": false
+                    }));
                 let response = self
                     .request::<RecordDetails>(request)
                     .await

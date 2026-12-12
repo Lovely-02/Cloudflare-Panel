@@ -1,0 +1,293 @@
+/* Settings and the first-run Cloudflare form */
+.settings-content,
+.security-grid {
+  --settings-gap: 22px;
+}
+.settings-nav {
+  display: flex;
+  gap: 24px;
+  padding-inline: var(--settings-gap);
+  border-bottom: 1px solid var(--border);
+}
+.settings-nav button,
+.settings-column h2,
+.settings-remove,
+.settings-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.settings-nav button {
+  min-height: 54px;
+  padding-inline: 4px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-weight: 550;
+}
+.settings-nav button:hover {
+  color: var(--text);
+}
+.settings-nav button[aria-pressed='true'] {
+  border-color: var(--brand);
+  color: var(--accent);
+}
+.settings-invalid {
+  color: var(--danger);
+}
+.settings-load {
+  display: grid;
+  min-height: 240px;
+  padding: 20px;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  color: var(--muted);
+}
+.settings-fields,
+.settings-column,
+.credential-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.settings-fields {
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+.settings-fields:disabled {
+  opacity: 1;
+}
+.settings-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+}
+.settings-column {
+  padding: var(--settings-gap);
+}
+.settings-column + .settings-column {
+  border-left: 1px solid var(--border);
+}
+.settings-column header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.settings-column h2 {
+  min-height: 32px;
+}
+.settings-column h2 svg {
+  color: var(--muted);
+}
+.settings-column :is(input, textarea, button) {
+  scroll-margin-block: 80px;
+}
+.settings-remove {
+  align-self: flex-start;
+  min-height: 32px;
+  margin-top: -12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.settings-remove input {
+  accent-color: var(--danger);
+}
+.settings-remove:has(:checked) {
+  color: var(--danger);
+}
+.interval-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: -5px;
+}
+.interval-options button {
+  min-height: 36px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-soft);
+  font-size: 13px;
+}
+.interval-options button:enabled:hover {
+  background: var(--surface-hover);
+}
+.interval-options button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.settings-note {
+  align-items: flex-start;
+  padding: 13px;
+  color: var(--muted);
+  background: var(--surface-soft);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.settings-note svg {
+  margin-top: 3px;
+}
+.settings-note code {
+  overflow-wrap: anywhere;
+  color: var(--text-soft);
+}
+.settings-caution {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+#settings-form > .form-message {
+  margin: 0 var(--settings-gap) var(--settings-gap);
+}
+.settings-form-footer,
+.credential-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.settings-form-footer {
+  padding: 16px var(--settings-gap);
+  background: var(--surface-soft);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--radius) var(--radius);
+  color: var(--muted);
+  font-size: 13px;
+}
+.settings-form-footer:has(.settings-dirty) {
+  position: sticky;
+  bottom: 0;
+}
+.settings-form-footer > span {
+  margin-right: auto;
+}
+.settings-dirty {
+  color: var(--warning);
+}
+
+/* Administrator credentials and session */
+.security-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr);
+  gap: var(--page-gap);
+  align-items: start;
+}
+.security-grid .panel-header {
+  border-bottom: 1px solid var(--border);
+}
+.credential-form {
+  padding: var(--settings-gap);
+}
+.password-strength {
+  display: grid;
+  align-items: center;
+  grid-template-columns: repeat(4, 1fr) auto;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.password-strength span {
+  padding-left: 6px;
+}
+.password-strength i {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.password-strength i.filled {
+  background: var(--warning);
+}
+.password-strength[data-score='4'] i.filled {
+  background: var(--success);
+}
+.session-card dl {
+  padding: 6px var(--settings-gap);
+}
+.session-card dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 13px;
+}
+.session-card dl > div + div {
+  border-top: 1px solid var(--border-subtle);
+}
+.session-card dt {
+  color: var(--muted);
+}
+.session-card dd {
+  font-weight: 550;
+  text-align: right;
+}
+.session-card .settings-note {
+  margin: 0 var(--settings-gap) var(--settings-gap);
+}
+
+@media (max-width: 1024px) {
+  .settings-content,
+  .security-grid {
+    --settings-gap: 18px;
+  }
+}
+@media (max-width: 720px) {
+  .settings-content,
+  .security-grid {
+    --settings-gap: 16px;
+  }
+  .settings-nav {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  .settings-nav button {
+    flex: 1;
+    justify-content: center;
+    padding-inline: 0;
+    font-size: 13px;
+    min-height: 48px;
+    gap: 4px;
+  }
+  .settings-columns,
+  .security-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings-column + .settings-column {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+  .settings-remove,
+  .interval-options button,
+  .settings-column .text-button {
+    min-height: 44px;
+  }
+  .settings-form-footer {
+    padding-block: 12px;
+    flex-wrap: wrap;
+  }
+  .settings-form-footer > span {
+    font-size: 12px;
+  }
+  .settings-column :is(input, textarea, button) {
+    scroll-margin-block: 120px;
+  }
+}
+@media (max-width: 520px) {
+  .settings-nav button > svg:first-child {
+    display: none;
+  }
+  .settings-form-footer > span {
+    width: 100%;
+  }
+  .settings-form-footer .button {
+    flex: 1;
+    padding-inline: 8px;
+  }
+  .credential-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}

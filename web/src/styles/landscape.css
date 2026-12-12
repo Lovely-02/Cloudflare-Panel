@@ -1,0 +1,49 @@
+.landscape {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  --sky-top: #fff9f1;
+  --sky-mid: #ffc392;
+  --sky-bottom: #ff965c;
+  --halo: #ffeca5;
+  --sun: #fffbe3;
+  --signal: #ef7138;
+  --snow: #ffead1;
+  --far: #ffb771;
+  --ridge: #e58154;
+  --slope: #dd6740;
+  --bank: #bd4f31;
+  --water: #ffcd83;
+  --shore: #e27246;
+  --ink: #913c29;
+  --woods: #653131;
+  --front: #392631;
+  --window: #ffda89;
+}
+.landscape .stars {
+  display: none;
+}
+[data-theme='dark'] .landscape {
+  --sky-top: #0e142a;
+  --sky-mid: #3e497b;
+  --sky-bottom: #f79774;
+  --halo: #ff977357;
+  --sun: #ffefd1;
+  --signal: #ffc9a3;
+  --snow: #dc9fa3;
+  --far: #a47488;
+  --ridge: #614e78;
+  --slope: #484067;
+  --bank: #39395d;
+  --water: #f6987b;
+  --shore: #38395c;
+  --ink: #262744;
+  --woods: #1a1c34;
+  --front: #101323;
+}
+[data-theme='dark'] .stars {
+  display: block;
+  opacity: 0.65;
+}

@@ -1,80 +1,176 @@
-import { useEffect, useState } from 'react';
-import { ArrowRight, History, Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, ChevronDown, History } from 'lucide-react';
 import { authHeaders } from '../lib/api';
 import { formatTime, outcomeLabels } from '../lib/utils';
+import { filterHistory, type Run } from '../lib/history';
 import type { DnsRecord } from '../types';
+import { RecordFilters } from './RecordFilters';
+import { Pagination, usePagination } from './Pagination';
 import { StatusPill } from './UI';
-
-interface Run {
-  checked_at: number;
-  manual: boolean;
-  ipv4: string | null;
-  error: string | null;
-  records: DnsRecord[];
-}
 
 interface Props {
   token: string;
   checkedAt: number | null;
   onUnauthorized: () => void;
-  onViewAll?: () => void;
+  compact?: boolean;
 }
 
-export function SyncHistory({ token, checkedAt, onUnauthorized, onViewAll }: Props) {
+const filters = { all: '全部', success: '成功', failed: '失败' };
+
+export function SyncHistory({ token, checkedAt, onUnauthorized, compact = false }: Props) {
   const [runs, setRuns] = useState<Run[] | null>(null);
   const [error, setError] = useState(false);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState<keyof typeof filters>('all');
   const [refresh, setRefresh] = useState(0);
-  const compact = !!onViewAll;
+  const history = useRef<HTMLElement>(null);
+  const loaded = runs !== null || error;
+  useEffect(() => {
+    if (loaded && !compact && location.hash === '#sync/history') history.current?.scrollIntoView();
+  }, [loaded, compact]);
 
   useEffect(() => {
     const controller = new AbortController();
+    const { signal } = controller;
     async function load() {
       try {
         const response = await fetch(`/api/sync/history${compact ? '?limit=10' : ''}`, {
-          headers: authHeaders(token), cache: 'no-store',
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+          headers: authHeaders(token),
+          cache: 'no-store',
+          signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
         });
-        if (controller.signal.aborted) return;
-        if (response.status === 401) { onUnauthorized(); return; }
+        if (signal.aborted) return;
+        if (response.status === 401) return onUnauthorized();
         if (!response.ok) throw new Error('history');
         const entries: Run[] = await response.json();
-        if (!controller.signal.aborted) { setRuns(entries); setError(false); }
+        if (!signal.aborted) {
+          setRuns(entries);
+          setError(false);
+        }
       } catch {
-        if (!controller.signal.aborted) setError(true);
+        if (!signal.aborted) setError(true);
       }
     }
     void load();
     return () => controller.abort();
   }, [token, checkedAt, compact, onUnauthorized, refresh]);
 
-  const domain = query.trim().toLowerCase();
-  const rows = (runs ?? []).flatMap((run, index) => {
-    const records = run.records.filter(record => record.name.includes(domain));
-    if (domain && !records.length) return [];
-    const failed = !!run.error || records.some(record => !!record.error);
-    if (filter !== 'all' && (filter === 'failed') !== failed) return [];
-    return [{ run, records, failed, index }];
-  });
+  const rows = useMemo(() => filterHistory(runs ?? [], query, filter), [runs, query, filter]);
+  const { items, pagination, reset } = usePagination(rows, compact ? 5 : 20);
 
-  return <section className="panel sync-history" aria-label="同步历史">
-    <header className="panel-header">
-      <div><span className="panel-icon"><History size={18} /></span><div><h2>同步历史</h2><p>{compact ? '最近 10 次同步' : '最多保留最近 200 次同步'}</p></div></div>
-      {onViewAll && <button className="text-button" onClick={onViewAll}>查看全部<ArrowRight size={14} /></button>}
-    </header>
-    {!compact && <div className="records-toolbar">
-      <label className="search-field"><Search size={17} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="筛选域名…" aria-label="筛选历史域名" /></label>
-      <div className="record-filters" aria-label="筛选同步结果">
-        {[['all', '全部'], ['success', '成功'], ['failed', '失败']].map(([value, label]) => <button key={value} aria-pressed={filter === value} className={filter === value ? 'active' : ''} onClick={() => setFilter(value)}>{label}</button>)}
-      </div>
-    </div>}
-    {error && <div className="sync-history-message" role="status">无法读取同步历史 <button className="text-button" onClick={() => setRefresh(value => value + 1)}>重试</button></div>}
-    {!error && !rows.length && <p className="sync-history-message">{runs === null ? '正在读取同步历史…' : runs.length ? '没有符合筛选条件的同步。' : '暂无同步历史。'}</p>}
-    {rows.map(({ run, records, failed, index }) => <details className="sync-history-run" key={run.checked_at || index}>
-      <summary><time dateTime={new Date(run.checked_at * 1000).toISOString()}>{formatTime(run.checked_at)}</time><span>{run.manual ? '手动' : '自动'}</span><span>{run.ipv4 ?? '—'}</span><StatusPill tone={failed ? 'warning' : 'healthy'} label={failed ? '失败' : '成功'} /></summary>
-      {run.error && <p className="sync-history-error">{run.error}</p>}
-      <ul>{records.map(record => <li key={record.name}><strong>{record.name}</strong><span>{record.error ?? (record.outcome ? outcomeLabels[record.outcome] : '未执行')}</span></li>)}</ul>
-    </details>)}
-  </section>;
+  return (
+    <section ref={history} className="panel sync-history" aria-label="同步历史">
+      <header className="panel-header">
+        <div>
+          <History size={18} />
+          <h2>同步历史</h2>
+        </div>
+        {compact ? (
+          <a className="text-button" href="#sync/history">
+            查看全部
+            <ArrowRight size={14} />
+          </a>
+        ) : (
+          <small>最近 200 次</small>
+        )}
+      </header>
+      {!compact && (
+        <RecordFilters
+          search={query}
+          onSearch={(value) => {
+            reset();
+            setQuery(value);
+          }}
+          label="筛选历史域名"
+          options={filters}
+          filter={filter}
+          onFilter={(value) => {
+            reset();
+            setFilter(value);
+          }}
+        />
+      )}
+      {error && (
+        <div className="sync-history-message" role="status">
+          无法读取同步历史{' '}
+          <button className="text-button" onClick={() => setRefresh((value) => value + 1)}>
+            重试
+          </button>
+        </div>
+      )}
+      {!error && !rows.length && (
+        <div className="records-empty">
+          <History size={28} />
+          <h3>{!runs ? '正在读取同步历史…' : runs.length ? '没有符合筛选条件的同步' : '暂无同步历史'}</h3>
+          {runs?.length === 0 && <p>完成首次同步后，可在这里查看检测结果。</p>}
+        </div>
+      )}
+      {rows.length > 0 && (
+        <div className="history-list">
+          <div className="history-head">
+            <span>检测时间</span>
+            <span>触发方式</span>
+            {!compact && <span>公网 IPv4</span>}
+            <span>结果</span>
+          </div>
+          {items.map(({ run, records, failed }, index) => (
+            <HistoryRow
+              key={`${run.checked_at}-${index}`}
+              run={run}
+              records={records}
+              failed={failed}
+              compact={compact}
+            />
+          ))}
+        </div>
+      )}
+      {rows.length > 0 && (
+        <footer className="records-panel-footer">
+          <span>
+            {compact ? '最近' : '共'} {rows.length} 次同步
+          </span>
+          <Pagination {...pagination} label="同步历史" />
+        </footer>
+      )}
+    </section>
+  );
+}
+
+function HistoryRow({
+  run,
+  records,
+  failed,
+  compact,
+}: {
+  run: Run;
+  records: DnsRecord[];
+  failed: boolean;
+  compact: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="history-row" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        <time dateTime={new Date(run.checked_at * 1000).toISOString()}>{formatTime(run.checked_at)}</time>
+        <span>{run.manual ? '手动' : '自动'}</span>
+        {!compact && <span className="mono">{run.ipv4 ?? '—'}</span>}
+        <StatusPill tone={failed ? 'warning' : 'healthy'} label={failed ? '失败' : '成功'} />
+        <ChevronDown size={15} />
+      </summary>
+      {open && (
+        <div className="history-details">
+          {compact && <p>公网 IPv4　{run.ipv4 ?? '—'}</p>}
+          {run.error && <p className="field-error">{run.error}</p>}
+          <ul>
+            {records.map((record) => (
+              <li key={record.name}>
+                <strong>{record.name}</strong>
+                <span>{record.error ?? (record.outcome ? outcomeLabels[record.outcome] : '未执行')}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </details>
+  );
 }

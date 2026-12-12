@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import '../styles/resources.css';
+import { useCallback, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
+import { useResource } from '../hooks/useResource';
 import { authHeaders } from '../lib/api';
-import { Modal, useConfirm } from '../components/UI';
+import { Modal, StatusPill, useConfirm } from '../components/UI';
 
 interface Tunnel {
   id: string;
@@ -23,46 +25,50 @@ const statusLabels: Record<string, string> = {
   inactive: '未连接',
 };
 
-export function Tunnels({ token, onUnauthorized, onConfigure }: {
+const statusTone = (status?: string) => {
+  if (status === 'healthy') return 'healthy';
+  if (status === 'degraded') return 'warning';
+  if (status === 'down') return 'offline';
+  return 'idle';
+};
+
+export function Tunnels({
+  token,
+  onUnauthorized,
+  onConfigure,
+}: {
   token: string;
   onUnauthorized: () => void;
   onConfigure: (tunnel: { id: string; name: string }, mode: 'public' | 'private') => void;
 }) {
   const confirm = useConfirm();
-  const [list, setList] = useState<TunnelList | null>(null);
-  const [revision, setRevision] = useState(0);
-  const [loaded, setLoaded] = useState(-1);
-  const [loadError, setLoadError] = useState('');
-  const [actionError, setActionError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [command, setCommand] = useState<{ name: string; text: string } | null>(null);
-  const loading = loaded !== revision;
-  const ready = !!list && !busy && !loading && !loadError;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const load = async () => {
-      try {
-        const response = await fetch('/api/tunnels', {
-          headers: authHeaders(token), cache: 'no-store', signal: controller.signal,
-        });
-        if (response.status === 401) { onUnauthorized(); return; }
-        const data = await readResponse(response) as TunnelList | null;
-        if (!data || !Array.isArray(data.tunnels)) throw new Error('隧道列表响应无效');
-        if (controller.signal.aborted) return;
-        setList(data);
-        setLoadError('');
-      } catch (error) {
-        if (!controller.signal.aborted) setLoadError(errorMessage(error));
-      } finally {
-        if (!controller.signal.aborted) setLoaded(revision);
-      }
-    };
-    void load();
-    return () => controller.abort();
-  }, [token, onUnauthorized, revision]);
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const response = await fetch('/api/tunnels', {
+        headers: authHeaders(token),
+        cache: 'no-store',
+        signal,
+      });
+      if (response.status === 401 && !signal.aborted) onUnauthorized();
+      const data = (await readResponse(response)) as TunnelList | null;
+      if (!data || !Array.isArray(data.tunnels)) throw new Error('隧道列表响应无效');
+      return data;
+    },
+    [token, onUnauthorized],
+  );
+  const {
+    data: list,
+    ready,
+    loading,
+    busy,
+    loadError,
+    actionError,
+    notice,
+    reload,
+    perform,
+  } = useResource(load);
 
   const request = async (path: string, method: string, body?: object) => {
     const query = new URLSearchParams({ account: list?.account ?? '' });
@@ -76,103 +82,212 @@ export function Tunnels({ token, onUnauthorized, onConfigure }: {
     return readResponse(response);
   };
 
-  const perform = async (action: () => Promise<void>, refresh: boolean) => {
-    if (!ready) return;
-    setBusy(true);
-    setActionError('');
-    setNotice('');
-    setCommand(null);
-    try {
-      await action();
-    } catch (error) {
-      setActionError(errorMessage(error));
-    } finally {
-      if (refresh) setRevision(value => value + 1);
-      setBusy(false);
-    }
-  };
-
   const create = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!name.trim()) return;
     void perform(async () => {
       await request('', 'POST', { name: name.trim() });
-      setNotice(`已创建隧道 ${name.trim()}`);
       setName('');
-    }, true);
+      return `已创建隧道 ${name.trim()}`;
+    }, 'always');
   };
 
   const remove = async (tunnel: Tunnel) => {
-    if (!await confirm({ title: '永久删除隧道', description: `删除「${tunnel.name}」后，使用此隧道的域名将无法访问。DNS 记录可在 DNS 页面单独管理。`, confirmText: '永久删除' })) return;
+    if (
+      !(await confirm({
+        title: '永久删除隧道',
+        description: `删除「${tunnel.name}」后，使用此隧道的域名将无法访问。DNS 记录可在 DNS 页面单独管理。`,
+        confirmText: '永久删除',
+      }))
+    )
+      return;
     void perform(async () => {
       await request(`/${encodeURIComponent(tunnel.id)}`, 'DELETE');
-      setNotice(`已删除隧道 ${tunnel.name}`);
-    }, true);
+      return `已删除隧道 ${tunnel.name}`;
+    }, 'always');
   };
 
-  const showCommand = (tunnel: Tunnel) => void perform(async () => {
-    const connector = await request(`/${encodeURIComponent(tunnel.id)}/token`, 'POST');
-    if (typeof connector !== 'string' || !/^[a-zA-Z0-9_+./=-]+$/u.test(connector)) {
-      throw new Error('Cloudflare 返回的连接器令牌格式无效');
-    }
-    setCommand({ name: tunnel.name, text: `cloudflared tunnel run --token '${connector}'` });
-  }, false);
+  const showCommand = (tunnel: Tunnel) =>
+    void perform(async () => {
+      const connector = await request(`/${encodeURIComponent(tunnel.id)}/token`, 'POST');
+      if (typeof connector !== 'string' || !/^[a-zA-Z0-9_+./=-]+$/u.test(connector)) {
+        throw new Error('Cloudflare 返回的连接器令牌格式无效');
+      }
+      setCommand({ name: tunnel.name, text: `cloudflared tunnel run --token '${connector}'` });
+    }, 'never');
 
-  return <section className="glass-panel records-panel">
-    <form className="records-toolbar" onSubmit={create}>
-      <div className="search-field">
-        <input aria-label="隧道名称" placeholder="新隧道名称" value={name} required maxLength={255} onChange={event => setName(event.target.value)} />
-      </div>
-      <div className="cloud-actions">
-        <button type="button" className="button button-secondary" disabled={busy || loading} onClick={() => { setCommand(null); setRevision(value => value + 1); }}><RefreshCw size={15} />刷新</button>
-        <button className="button button-primary" disabled={!ready || !name.trim()}><Plus size={16} />创建隧道</button>
-      </div>
-    </form>
-    {loadError && <p className="cloud-feedback" role="alert">{loadError}。请检查 Token 的 Zone 读取和账户级 Cloudflare Tunnel 权限。</p>}
-    {actionError && <p className="cloud-feedback" role="alert">{actionError}</p>}
-    {(busy || loading || notice) && <p className="cloud-feedback" role="status">{busy ? '正在提交请求…' : loading ? '正在读取隧道…' : notice}</p>}
-    {list && <>
-      <div className="cloud-table-scroll">
-        <table className="cloud-table">
-          <thead><tr><th>名称</th><th>连接状态</th><th>管理方式</th><th>隧道 ID</th><th>操作</th></tr></thead>
-          <tbody>{list.tunnels.map(tunnel => {
-            const connected = tunnel.status === 'healthy' || tunnel.status === 'degraded';
-            return <tr key={tunnel.id}>
-              <td><strong>{tunnel.name}</strong></td>
-              <td>{statusLabels[tunnel.status ?? ''] ?? '未知'}</td>
-              <td>{tunnel.config_src === 'local' ? '本地' : tunnel.config_src === 'cloudflare' ? 'Cloudflare' : '—'}</td>
-              <td>{tunnel.id}</td>
-              <td><div className="cloud-actions">
-                {tunnel.config_src === 'cloudflare' && <button type="button" className="button button-secondary" disabled={!ready} onClick={() => onConfigure(tunnel, 'public')}>公开路由</button>}
-                <button type="button" className="button button-secondary" disabled={!ready} onClick={() => onConfigure(tunnel, 'private')}>私网路由</button>
-                {tunnel.config_src !== 'local' && <button type="button" className="button button-secondary" disabled={!ready} onClick={() => showCommand(tunnel)}>连接命令</button>}
-                <button type="button" className="button button-danger" disabled={!ready || connected} onClick={() => remove(tunnel)}>删除</button>
-                {connected && <small>删除前请断开连接器</small>}
-              </div></td>
-            </tr>;
-          })}</tbody>
-        </table>
-      </div>
-      {!list.tunnels.length && <p className="cloud-feedback">此账户暂无隧道</p>}
-      <footer className="records-panel-footer"><span>{list.tunnels.length} 个隧道</span></footer>
-    </>}
-    <Modal open={!!command} onClose={() => setCommand(null)} title={command ? `连接隧道 ${command.name}` : '连接隧道'} footer={
-      <button className="button button-secondary" onClick={() => setCommand(null)}>关闭</button>
-    }>
-      {command && <div className="dns-editor-fields">
-        <label>在已安装 cloudflared 的源站运行<textarea readOnly rows={5} value={command.text} onFocus={event => event.currentTarget.select()} /></label>
-        <p>命令包含连接器令牌，请妥善保管。</p>
-      </div>}
-    </Modal>
-  </section>;
+  return (
+    <section className="panel records-panel">
+      <form className="records-toolbar" onSubmit={create}>
+        <div className="search-field">
+          <input
+            aria-label="隧道名称"
+            placeholder="新隧道名称"
+            value={name}
+            required
+            maxLength={255}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </div>
+        <div className="cloud-actions">
+          <button
+            type="button"
+            className="button button-secondary"
+            disabled={busy || loading}
+            onClick={() => {
+              setCommand(null);
+              reload();
+            }}
+          >
+            <RefreshCw size={15} />
+            刷新
+          </button>
+          <button className="button button-primary" disabled={!ready || !name.trim()}>
+            <Plus size={16} />
+            创建隧道
+          </button>
+        </div>
+      </form>
+      {loadError && (
+        <p className="cloud-feedback" role="alert">
+          {loadError}。请检查 Token 的 Zone 读取和账户级 Cloudflare Tunnel 权限。
+        </p>
+      )}
+      {actionError && (
+        <p className="cloud-feedback" role="alert">
+          {actionError}
+        </p>
+      )}
+      {(busy || loading || notice) && (
+        <p className="cloud-feedback" role="status">
+          {busy ? '正在提交请求…' : loading ? '正在读取隧道…' : notice}
+        </p>
+      )}
+      {list && (
+        <>
+          <div className="cloud-table-scroll">
+            <table className="cloud-table">
+              <thead>
+                <tr>
+                  <th>名称</th>
+                  <th>连接状态</th>
+                  <th>管理方式</th>
+                  <th>隧道 ID</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.tunnels.map((tunnel) => {
+                  const connected = tunnel.status === 'healthy' || tunnel.status === 'degraded';
+                  return (
+                    <tr key={tunnel.id}>
+                      <td data-label="名称">
+                        <strong>{tunnel.name}</strong>
+                      </td>
+                      <td data-label="连接状态">
+                        <StatusPill
+                          tone={statusTone(tunnel.status)}
+                          label={statusLabels[tunnel.status ?? ''] ?? '未知'}
+                        />
+                      </td>
+                      <td data-label="管理方式">
+                        <span
+                          className={`dns-type-badge ${tunnel.config_src === 'cloudflare' ? 'tone-orange' : 'tone-neutral'}`}
+                        >
+                          {tunnel.config_src === 'local'
+                            ? '本地'
+                            : tunnel.config_src === 'cloudflare'
+                              ? 'Cloudflare'
+                              : '—'}
+                        </span>
+                      </td>
+                      <td data-label="隧道 ID" className="mono">
+                        {tunnel.id}
+                      </td>
+                      <td data-label="操作">
+                        <div className="cloud-actions">
+                          {tunnel.config_src === 'cloudflare' && (
+                            <button
+                              type="button"
+                              className="button button-secondary"
+                              disabled={!ready}
+                              onClick={() => onConfigure(tunnel, 'public')}
+                            >
+                              公开路由
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="button button-secondary"
+                            disabled={!ready}
+                            onClick={() => onConfigure(tunnel, 'private')}
+                          >
+                            私网路由
+                          </button>
+                          {tunnel.config_src !== 'local' && (
+                            <button
+                              type="button"
+                              className="button button-secondary"
+                              disabled={!ready}
+                              onClick={() => showCommand(tunnel)}
+                            >
+                              连接命令
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="button button-danger"
+                            disabled={!ready || connected}
+                            onClick={() => remove(tunnel)}
+                          >
+                            删除
+                          </button>
+                          {connected && <small>删除前请断开连接器</small>}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {!list.tunnels.length && <p className="cloud-feedback">此账户暂无隧道</p>}
+          <footer className="records-panel-footer">
+            <span>{list.tunnels.length} 个隧道</span>
+          </footer>
+        </>
+      )}
+      <Modal
+        open={!!command}
+        onClose={() => setCommand(null)}
+        title={command ? `连接隧道 ${command.name}` : '连接隧道'}
+        footer={
+          <button className="button button-secondary" onClick={() => setCommand(null)}>
+            关闭
+          </button>
+        }
+      >
+        {command && (
+          <div className="dns-editor-fields">
+            <label>
+              在已安装 cloudflared 的源站运行
+              <textarea
+                readOnly
+                rows={5}
+                value={command.text}
+                onFocus={(event) => event.currentTarget.select()}
+              />
+            </label>
+            <p>命令包含连接器令牌，请妥善保管。</p>
+          </div>
+        )}
+      </Modal>
+    </section>
+  );
 }
 
 async function readResponse(response: Response): Promise<unknown> {
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new Error(data?.error ?? `请求失败（${response.status}）`);
   return data;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

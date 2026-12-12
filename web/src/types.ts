@@ -57,6 +57,18 @@ export interface ToastItem {
 
 export interface ServiceState {
   label: string;
-  detail: string;
   tone: 'healthy' | 'syncing' | 'warning' | 'idle' | 'offline';
+}
+
+export type Notify = (tone: ToastTone, title: string, description?: string) => void;
+
+export interface SyncPageProps {
+  token: string;
+  status: DdnsStatus;
+  connectionError: string;
+  syncing: boolean;
+  onSync: () => void;
+  onSetup: () => void;
+  onUnauthorized: () => void;
+  notify: Notify;
 }

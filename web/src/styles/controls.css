@@ -1,0 +1,310 @@
+button,
+.button {
+  transition:
+    color 0.15s,
+    background-color 0.15s,
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.button,
+.icon-button,
+.text-button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.button {
+  min-height: 38px;
+  padding: 8px 15px;
+  border: 1px solid transparent;
+}
+.button:disabled,
+.button[aria-disabled='true'],
+.icon-button:disabled,
+.text-button:disabled {
+  cursor: not-allowed;
+}
+.button-primary {
+  background: var(--primary);
+  color: var(--accent-text);
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 14%),
+    var(--shadow-sm);
+}
+.button-primary:enabled:hover {
+  background: var(--primary-hover);
+}
+.button-secondary {
+  background: var(--surface);
+  color: var(--text-soft);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+.button-secondary:not(:disabled, [aria-disabled='true']):hover {
+  background: var(--surface-soft);
+  border-color: var(--faint);
+}
+.button-danger {
+  color: var(--danger);
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+.button-danger:enabled:hover {
+  border-color: var(--danger);
+}
+.button-quiet,
+.icon-button {
+  color: var(--muted);
+}
+.icon-button {
+  width: 36px;
+  height: 36px;
+  flex: none;
+}
+.button-quiet:enabled:hover,
+.icon-button:enabled:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.text-button {
+  text-decoration: none;
+  min-height: 32px;
+  gap: 5px;
+  color: var(--accent);
+}
+.text-button:enabled:hover {
+  color: var(--accent-hover);
+}
+.button:enabled:active,
+.icon-button:enabled:active {
+  box-shadow: inset 0 0 0 50px rgb(0 0 0 / 7%);
+}
+.status-pill,
+.dns-type-badge,
+.proxy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--surface-hover);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.status-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.status-healthy {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.status-syncing,
+.tone-blue {
+  background: var(--info-soft);
+  color: var(--info);
+}
+.status-warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.status-offline {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.tone-orange,
+.proxy-badge.is-proxied {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.tone-purple {
+  background: var(--purple-soft);
+  color: var(--purple);
+}
+.tone-teal {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+.dns-type-badge {
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+:where(input:not([type='checkbox'], [type='radio'], [type='file']), textarea, select) {
+  min-width: 0;
+  width: 100%;
+  min-height: 40px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text);
+  transition:
+    box-shadow 0.15s,
+    border-color 0.15s;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--faint);
+}
+:where(input, textarea, select):enabled:hover {
+  border-color: var(--faint);
+}
+:where(input:not([type='checkbox'], [type='radio'], [type='file']), textarea, select):focus {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--brand);
+}
+textarea {
+  display: block;
+  resize: vertical;
+}
+input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--primary);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.field.full {
+  grid-column: 1 / -1;
+}
+.field > label,
+.field-label {
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 600;
+}
+.field small,
+.field-hint {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.field-invalid :is(input, select, textarea) {
+  border-color: var(--danger);
+}
+.field-error,
+.field .field-error,
+.required-mark {
+  color: var(--danger);
+}
+.required-mark {
+  margin-left: 3px;
+}
+.field-error {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.secret-input,
+.search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--faint);
+  min-width: 0;
+}
+:is(.secret-input, .search-field) > svg {
+  position: absolute;
+  left: 13px;
+  pointer-events: none;
+}
+:is(.secret-input, .search-field) > svg + input {
+  padding-left: 39px;
+}
+:is(.secret-input, .search-field):has(button) input {
+  padding-right: 44px;
+}
+:is(.secret-input, .search-field) > button {
+  position: absolute;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 88%;
+  border-radius: 6px;
+}
+:is(.secret-input, .search-field) > button:enabled:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.form-message,
+.alert-banner {
+  padding: 13px 16px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.form-error,
+.alert-error {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.form-info {
+  border-color: var(--info-border);
+  background: var(--info-soft);
+  color: var(--info);
+}
+.form-success {
+  border-color: var(--success-border);
+  background: var(--success-soft);
+  color: var(--success);
+}
+.alert-banner > div {
+  flex: 1;
+}
+.alert-setup {
+  border-color: var(--accent-border);
+  background: var(--accent-softer);
+}
+.alert-setup p {
+  color: var(--muted);
+}
+@media (max-width: 720px) {
+  :where(input:not([type='checkbox'], [type='radio']), textarea, select) {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .button {
+    min-height: 44px;
+  }
+  .icon-button {
+    width: 42px;
+    height: 42px;
+  }
+  .alert-banner {
+    flex-wrap: wrap;
+  }
+  .alert-banner > div {
+    min-width: 170px;
+  }
+}

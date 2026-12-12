@@ -1,0 +1,95 @@
+:root {
+  color-scheme: light;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --bg: #f7f8fa;
+  --sidebar: #fff;
+  --surface: #fff;
+  --surface-raised: #fff;
+  --surface-soft: #f8f9fb;
+  --surface-hover: #f1f3f6;
+  --surface-active: #e8ebf0;
+  --border: #e4e7ec;
+  --border-subtle: #edf0f3;
+  --border-strong: #d6dbe2;
+  --text: #191d27;
+  --text-soft: #343c4a;
+  --muted: #596475;
+  --faint: #677182;
+  --brand: #f36b19;
+  --primary: #d34a08;
+  --primary-hover: #bf3e04;
+  --accent: #c34709;
+  --accent-hover: #9f3300;
+  --accent-text: #fff;
+  --success: #087755;
+  --warning: #a75b00;
+  --danger: #c43142;
+  --info: #2364bb;
+  --purple: #7151ba;
+  --teal: #117771;
+  --shadow-sm: 0 1px 3px rgb(20 29 46 / 4%);
+  --shadow-md: 0 8px 22px rgb(20 29 46 / 8%);
+  --shadow-lg: 0 18px 70px rgb(20 29 46 / 18%);
+  --radius-sm: 8px;
+  --radius: 14px;
+  --radius-lg: 18px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --page-gap: 20px;
+  --gutter: clamp(20px, 3.1vw, 60px);
+  --content-width: 1380px;
+  --accent-soft: color-mix(in srgb, var(--brand) 11%, var(--surface));
+  --accent-softer: color-mix(in srgb, var(--brand) 5%, var(--surface));
+  --accent-border: color-mix(in srgb, var(--brand) 29%, var(--surface));
+  --success-soft: color-mix(in srgb, var(--success) 9%, var(--surface));
+  --success-border: color-mix(in srgb, var(--success) 22%, var(--surface));
+  --warning-soft: color-mix(in srgb, var(--warning) 10%, var(--surface));
+  --warning-border: color-mix(in srgb, var(--warning) 24%, var(--surface));
+  --danger-soft: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  --danger-border: color-mix(in srgb, var(--danger) 24%, var(--surface));
+  --info-soft: color-mix(in srgb, var(--info) 9%, var(--surface));
+  --info-border: color-mix(in srgb, var(--info) 23%, var(--surface));
+  --purple-soft: color-mix(in srgb, var(--purple) 9%, var(--surface));
+  --teal-soft: color-mix(in srgb, var(--teal) 9%, var(--surface));
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #101216;
+  --sidebar: #16191f;
+  --surface: #1b1f26;
+  --surface-raised: #222730;
+  --surface-soft: #181b21;
+  --surface-hover: #282e37;
+  --surface-active: #343a46;
+  --border: #303641;
+  --border-subtle: #2b3039;
+  --border-strong: #424957;
+  --text: #f4f5f7;
+  --text-soft: #d5dbe4;
+  --muted: #b1b9c6;
+  --faint: #99a3b3;
+  --brand: #ff893c;
+  --primary: #ff873f;
+  --primary-hover: #ffa269;
+  --accent: #ff984f;
+  --accent-hover: #ffbb8d;
+  --accent-text: #261206;
+  --success: #55d8ad;
+  --warning: #ffc06f;
+  --danger: #ff8691;
+  --info: #7ab5ff;
+  --purple: #c0a4ff;
+  --teal: #5ad7c8;
+  --shadow-sm: 0 1px 3px rgb(0 0 0 / 12%);
+  --shadow-md: 0 8px 22px rgb(0 0 0 / 20%);
+  --shadow-lg: 0 18px 70px rgb(0 0 0 / 38%);
+}
+
+@media (max-width: 720px) {
+  :root {
+    --gutter: 16px;
+    --page-gap: 14px;
+  }
+}

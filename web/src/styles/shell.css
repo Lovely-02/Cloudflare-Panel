@@ -1,0 +1,323 @@
+.app-stage {
+  --topbar: 68px;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+}
+.desktop-sidebar {
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--sidebar);
+}
+.sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--sidebar);
+}
+.sidebar-brand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: var(--topbar);
+  padding: 0 21px;
+}
+.sidebar-brand svg {
+  width: 34px;
+}
+.sidebar-inner nav {
+  flex: 1;
+  padding: 26px 14px;
+  overflow: auto;
+}
+.sidebar-group + .sidebar-group {
+  margin-top: 28px;
+}
+.group-label {
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 500;
+  margin: 0 14px 9px;
+}
+.sidebar-group button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-height: 43px;
+  color: var(--text-soft);
+  border-radius: 9px;
+  padding: 0 14px;
+  margin-bottom: 3px;
+}
+.sidebar-group svg {
+  color: var(--muted);
+  stroke-width: 1.8;
+}
+.sidebar-group button:hover {
+  background: var(--surface-hover);
+}
+.sidebar-group [aria-current='page'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.sidebar-group [aria-current='page'] svg {
+  color: inherit;
+  stroke-width: 2;
+}
+.nav-count {
+  margin-left: auto;
+  min-width: 21px;
+  border-radius: 6px;
+  background: var(--surface-hover);
+  color: var(--muted);
+  font-weight: 550;
+  font-size: 12px;
+  padding: 1px 6px;
+}
+[aria-current] .nav-count {
+  background: var(--surface);
+  color: var(--accent);
+}
+.sidebar-profile {
+  border-top: 1px solid var(--border);
+  padding: 18px 16px 18px 22px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.admin-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.sidebar-profile small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  margin-top: 1px;
+  font-size: 12px;
+}
+.sidebar-profile small::before {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+}
+.sidebar-profile .offline::before {
+  background: var(--danger);
+}
+.sidebar-profile button {
+  margin-left: auto;
+}
+.workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.workspace-scroll {
+  overflow: auto;
+  padding: 30px var(--gutter) 50px;
+  flex: 1;
+}
+.page-transition {
+  animation: enter 0.19s var(--ease-out);
+}
+.workspace-toolbar {
+  flex: none;
+  height: var(--topbar);
+  padding: 0 calc(var(--gutter) - 8px);
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.breadcrumb::before {
+  content: '';
+  height: 17px;
+  width: 1px;
+  margin-right: 8px;
+  background: var(--border-strong);
+}
+.breadcrumb strong {
+  color: var(--text);
+  font-weight: 550;
+}
+.breadcrumb svg {
+  color: var(--faint);
+}
+.command-trigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 8px 0 12px;
+  width: clamp(200px, 19vw, 300px);
+  height: 36px;
+  margin-inline: auto 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-soft);
+  color: var(--faint);
+  font-size: 13px;
+}
+.command-trigger:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+kbd {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-size: 11px;
+  margin-left: auto;
+}
+.command-panel {
+  margin-top: min(15vh, 145px);
+}
+.command-search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+}
+.command-search input,
+.command-search input:focus {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  font-size: 16px;
+}
+.command-search button {
+  padding-block: 8px;
+}
+.command-results {
+  padding: 8px;
+  overflow-y: auto;
+  max-height: min(440px, 60dvh);
+}
+.command-results button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 8px;
+}
+.command-results button[aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.command-results small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.command-results p {
+  padding: 20px;
+  color: var(--muted);
+  text-align: center;
+}
+.mobile-menu {
+  display: none;
+}
+.mobile-sidebar {
+  width: min(300px, 88vw);
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  height: 100dvh;
+  max-height: none;
+}
+.mobile-close {
+  position: absolute;
+  right: 8px;
+  top: 10px;
+}
+@media (min-width: 921px) {
+  .is-compact {
+    grid-template-columns: 74px minmax(0, 1fr);
+  }
+  .is-compact
+    .desktop-sidebar
+    :is(.brand span, .group-label, .sidebar-group span, .nav-count, .sidebar-profile div) {
+    display: none;
+  }
+  .is-compact :is(.sidebar-brand, .sidebar-group button, .sidebar-profile) {
+    padding-inline: 0;
+    justify-content: center;
+  }
+  .is-compact .sidebar-profile button {
+    margin: 0;
+  }
+  .is-compact .sidebar-group + .sidebar-group {
+    padding-top: 18px;
+    border-top: 1px solid var(--border);
+    margin-top: 18px;
+  }
+}
+@media (max-width: 920px) {
+  .app-stage {
+    grid-template-columns: minmax(0, 1fr);
+    --topbar: 62px;
+  }
+  .mobile-menu {
+    display: inline-flex;
+  }
+  .desktop-sidebar,
+  .desktop-menu {
+    display: none;
+  }
+  .workspace-scroll {
+    padding-block: 22px 40px;
+  }
+}
+@media (max-width: 680px) {
+  .workspace-toolbar {
+    gap: 2px;
+  }
+  .breadcrumb {
+    margin-left: 5px;
+    font-size: 15px;
+  }
+  .breadcrumb::before,
+  .breadcrumb span,
+  .breadcrumb svg,
+  .command-trigger :is(span, kbd) {
+    display: none;
+  }
+  .command-trigger {
+    justify-content: center;
+    margin-right: 0;
+    padding: 0;
+    width: 42px;
+    height: 42px;
+    background: transparent;
+    border: 0;
+    color: var(--muted);
+  }
+  .command-trigger svg {
+    width: 18px;
+    height: 18px;
+  }
+}

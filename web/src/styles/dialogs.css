@@ -1,0 +1,124 @@
+dialog {
+  width: min(540px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 40px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 0;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  overscroll-behavior: contain;
+}
+dialog[open],
+.toast {
+  animation: enter 0.17s var(--ease-out);
+}
+dialog::backdrop {
+  background: rgb(10 15 24 / 42%);
+}
+body:has(dialog[open]) .workspace-scroll {
+  overflow: hidden;
+}
+.modal-dialog:has(.dns-editor-fields) {
+  width: min(690px, calc(100vw - 32px));
+}
+.modal-dialog:has(.confirm-modal) {
+  width: min(420px, calc(100vw - 32px));
+}
+.modal-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: inherit;
+}
+.modal-header,
+.modal-footer {
+  display: flex;
+  gap: 12px;
+  padding: 20px 24px;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.modal-header {
+  border-bottom: 1px solid var(--border);
+}
+.modal-header h2 {
+  font-size: 18px;
+}
+.modal-header p {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.modal-header .icon-button {
+  margin: -5px -6px 0 0;
+}
+.modal-body {
+  padding: 22px 24px;
+  overflow: auto;
+}
+.modal-footer {
+  border-top: 1px solid var(--border);
+  padding-block: 16px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.confirm-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.confirm-warning svg {
+  color: var(--danger);
+}
+.toast-viewport {
+  position: fixed;
+  z-index: 20;
+  right: 20px;
+  bottom: 20px;
+  display: grid;
+  gap: 10px;
+  max-width: min(400px, calc(100vw - 40px));
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 16px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.toast-icon {
+  display: inline-flex;
+  margin-top: 2px;
+  color: var(--info);
+}
+.toast-error .toast-icon {
+  color: var(--danger);
+}
+.toast-success .toast-icon {
+  color: var(--success);
+}
+.toast p {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.toast button {
+  padding: 6px;
+  margin: -3px -4px 0 4px;
+  color: var(--muted);
+}
+@media (max-width: 520px) {
+  .modal-header,
+  .modal-body,
+  .modal-footer {
+    padding: 16px;
+  }
+}

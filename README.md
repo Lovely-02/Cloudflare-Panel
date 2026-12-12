@@ -43,6 +43,22 @@ cargo run --locked --release
 
 🌸 首次启动时，服务会自动生成随机初始化管理员密钥，并在服务日志中记录一次。Docker 部署可在容器日志中查看。打开 <http://127.0.0.1:9876>，用初始化密钥登录，设置新密钥后即可进入面板。更换后，初始化密钥立即失效。
 
+登录后按 `Ctrl + K`（macOS 用 `⌘ + K`）可搜索页面和常用操作。DNS 记录每页显示 50 条，翻页会保留选择。批量操作前可在列表上方核对已选数量。
+
+### 开发与验证
+
+前端页面在 `web/src/pages`，通用组件、状态逻辑和样式分别在 `components`、`hooks` 和 `styles`。后端从 `src/main.rs` 启动，路由在 `server.rs`，会话和配置接口分别在 `session_api.rs`、`settings_api.rs`，同步调度和历史存储分别在 `sync_service.rs`、`history.rs`。
+
+安装依赖后，可在仓库根目录运行以下检查。发布版会内嵌 `web/dist`，改动前端后需先构建网页，再运行 `cargo build --locked --release`。
+
+```sh
+npm --prefix web test
+npm --prefix web run build
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
 ## 🗝️ Cloudflare API Token 权限
 
 到 [Cloudflare API Tokens](https://dash.cloudflare.com/profile/api-tokens) 创建自定义 Token。DDNS 和 DNS 管理需要前两项，其余权限按功能添加。

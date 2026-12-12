@@ -1,74 +1,203 @@
-import { useEffect, useState } from 'react';
-import { Activity, ArrowRight, CheckCircle2, CircleAlert, Clock3, Cloud, Copy, Globe2, ListTree, RefreshCw, Settings2, ShieldCheck } from 'lucide-react';
-import type { DdnsStatus, PageId } from '../types';
-import { formatTime, intervalLabel, recordState, relativeTime, serviceState } from '../lib/utils';
-import { PageHeading, StatusPill } from '../components/UI';
-import { SyncButton } from '../components/Shell';
+import '../styles/overview.css';
+import {
+  Activity,
+  ArrowRight,
+  CheckCircle2,
+  CircleAlert,
+  Clock3,
+  Globe2,
+  ListTree,
+  Settings2,
+  Timer,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type { PageId, SyncPageProps } from '../types';
+import { formatTime, intervalLabel, recordCounts, recordState, serviceState } from '../lib/utils';
+import { StatusPill } from '../components/UI';
+import { Landscape } from '../components/Landscape';
+import { CopyButton } from '../components/CopyButton';
+import { SyncButton } from '../components/SyncButton';
+import { SyncHistory } from '../components/SyncHistory';
 
-interface OverviewProps {
-  status: DdnsStatus | null;
-  connectionError: string;
-  syncing: boolean;
-  onSync: () => void;
+interface OverviewProps extends SyncPageProps {
   onNavigate: (page: PageId) => void;
-  onSetup: () => void;
-  notifyCopy: (message: string) => void;
 }
 
-export function Overview({ status, connectionError, syncing, onSync, onNavigate, onSetup, notifyCopy }: OverviewProps) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(timer); }, []);
+export function Overview({
+  status,
+  connectionError,
+  syncing,
+  onSync,
+  onNavigate,
+  onSetup,
+  notify,
+  token,
+  onUnauthorized,
+}: OverviewProps) {
+  const {
+    records,
+    checked_at: last,
+    ipv4,
+    interval_seconds: interval,
+    cloudflare_configured: configured,
+  } = status;
   const state = serviceState(status, connectionError);
-  const running = syncing || !!status?.running;
-  const healthy = status?.records.filter(record => record.outcome && !record.error).length ?? 0;
-  const canSync = !!status?.cloudflare_configured && !connectionError;
-  const nextCheck = status?.checked_at ? status.checked_at + status.interval_seconds : null;
-  const copy = async (name: string) => {
-    try { await navigator.clipboard.writeText(name); notifyCopy('域名已复制'); } catch { notifyCopy('请手动选择并复制域名'); }
-  };
+  const running = syncing || status.running;
+  const counts = recordCounts(records);
+  const next = last && !connectionError ? formatTime(last + interval, false) : '—';
+  const preview = counts.warning
+    ? [...records].sort((a, b) => Number(!!b.error) - Number(!!a.error))
+    : records;
 
-  return <main className="page overview-page">
-    <PageHeading title="概览" description="集中查看 DDNS 服务、Cloudflare 连接和域名同步状态。" actions={<SyncButton syncing={running} disabled={!canSync} onClick={onSync} />} />
-
-    {(connectionError || status?.error) && <div className="alert-banner alert-error"><CircleAlert size={19} /><div><strong>{connectionError ? '与控制服务失去连接' : '同步服务需要检查'}</strong><p>{connectionError || status?.error}</p></div>{connectionError && <RefreshCw className="spin" size={17} />}</div>}
-    {status && !status.cloudflare_configured && <div className="alert-banner alert-setup"><span className="alert-icon"><Cloud size={20} /></span><div><strong>完成 Cloudflare 连接</strong><p>配置 API Token 后，即可自动同步域名解析。</p></div><button className="button button-secondary" onClick={onSetup}>开始配置<ArrowRight size={16} /></button></div>}
-
-    <section className="panel overview-status">
-      <div className={`overview-status-icon service-${state.tone}`}><Activity size={24} /></div>
-      <div className="overview-status-copy"><div><h2>DDNS 服务</h2><StatusPill tone={state.tone} label={state.label} pulse={running} /></div><p>{state.detail}</p></div>
-      <div className="overview-status-meta"><span>公网 IPv4</span><strong>{status?.ipv4 ?? '等待检测'}</strong></div>
-      <button className="button button-secondary" onClick={() => onNavigate('sync')}>查看同步记录<ArrowRight size={15} /></button>
-    </section>
-
-    <section className="metric-grid" aria-label="运行指标">
-      <Metric icon={Globe2} label="受管域名" value={`${status?.records.length ?? 0} 个`} detail="自动维护的 A 记录" />
-      <Metric icon={CheckCircle2} label="同步记录" value={`${healthy} / ${status?.records.length ?? 0}`} detail={healthy === (status?.records.length ?? 0) && healthy > 0 ? '全部记录正常' : '正常 / 全部记录'} />
-      <Metric icon={Clock3} label="最近检测" value={status?.checked_at ? relativeTime(status.checked_at, now) : '尚未检测'} detail={formatTime(status?.checked_at ?? null)} />
-      <Metric icon={RefreshCw} label="检测频率" value={intervalLabel(status?.interval_seconds ?? 300)} detail={nextCheck ? `下次 ${formatTime(nextCheck, false)}` : '等待首次检测'} />
-    </section>
-
-    <div className="overview-columns">
-      <section className="panel records-preview">
-        <header className="panel-header"><div><span className="panel-icon"><ListTree size={18} /></span><div><h2>最近同步记录</h2><p>受 DDNS 管理的 A 记录</p></div></div><button className="text-button" onClick={() => onNavigate('sync')}>查看全部<ArrowRight size={14} /></button></header>
-        <div className="preview-records">
-          {(status?.records ?? []).slice(0, 5).map(record => { const recordStatus = recordState(record, running); return <div className="preview-record" key={record.name}>
-            <span className="domain-icon"><Globe2 size={17} /></span><div className="record-domain"><strong>{record.name}</strong><small>{status?.ipv4 ?? '等待公网 IP'}</small></div><StatusPill tone={recordStatus.tone} label={recordStatus.label} />
-            <button className="icon-button subtle" onClick={() => void copy(record.name)} aria-label={`复制 ${record.name}`}><Copy size={14} /></button>
-          </div>; })}
-          {!status && <div className="loading-state"><span className="loader-orbit" /><strong>正在读取运行状态</strong></div>}
-          {status && !status.records.length && <div className="empty-compact"><Cloud size={24} /><strong>还没有同步域名</strong><p>添加域名后，记录会显示在这里。</p><button className="text-button" onClick={onSetup}>添加配置<ArrowRight size={14} /></button></div>}
+  return (
+    <main className="page overview-page">
+      <header className="page-heading">
+        <div className="overview-title">
+          <h1>运行概览</h1>
+          <StatusPill tone={state.tone} label={state.label} pulse={running} />
         </div>
+        <div className="page-actions">
+          <button className="button button-secondary" onClick={() => onNavigate('settings')}>
+            <Settings2 size={16} />
+            同步设置
+          </button>
+          {configured && <SyncButton syncing={running} disabled={!!connectionError} onClick={onSync} />}
+        </div>
+      </header>
+
+      {(connectionError || status.error) && (
+        <div role="alert" className="alert-banner alert-error">
+          <CircleAlert size={19} />
+          {connectionError || status.error} 下方显示上次读取的记录。
+        </div>
+      )}
+
+      <section className="panel network-summary" aria-label="DDNS 运行状态">
+        <div className="network-scene">
+          <div className="overview-art">
+            <Landscape compact />
+          </div>
+          <div className="network-address">
+            <div className="ip-label">
+              <Globe2 size={16} />
+              公网 IPv4
+            </div>
+            <div className="ip-value">
+              <strong>{ipv4 ?? (status.error ? '检测失败' : '等待检测')}</strong>
+              {ipv4 && <CopyButton value={ipv4} label="公网 IPv4" notify={notify} />}
+            </div>
+            <p>{last ? '最近检测于 ' + formatTime(last) : '等待首次自动检测'}</p>
+          </div>
+        </div>
+        {configured ? (
+          <div className="metrics">
+            <Metric icon={ListTree} tone="orange" label="受管域名" value={counts.all} unit="个" />
+            <Metric
+              icon={counts.warning ? CircleAlert : CheckCircle2}
+              tone={counts.warning ? 'warning' : 'healthy'}
+              label={counts.warning ? '同步异常' : '同步正常'}
+              value={counts.warning || counts.healthy}
+              unit={`/ ${counts.all}`}
+            />
+            <Metric icon={Timer} tone="blue" label="检测间隔" value={intervalLabel(interval)} />
+            <Metric icon={Clock3} tone="purple" label="预计下次检测" value={running ? '检测中' : next} />
+          </div>
+        ) : (
+          <div className="setup-prompt">
+            <div>
+              <h2>连接 Cloudflare</h2>
+              <p>添加 API Token 和域名，开启自动同步。</p>
+            </div>
+            <button className="button button-primary" onClick={onSetup}>
+              开始配置
+              <ArrowRight size={16} />
+            </button>
+          </div>
+        )}
       </section>
 
-      <aside className="overview-side">
-        <section className="panel sync-schedule"><header className="panel-header"><div><span className="panel-icon"><Clock3 size={18} /></span><div><h2>同步计划</h2><p>自动检测与更新</p></div></div></header><dl className="detail-list"><div><dt>检测间隔</dt><dd>{intervalLabel(status?.interval_seconds ?? 300)}</dd></div><div><dt>最近检测</dt><dd>{formatTime(status?.checked_at ?? null)}</dd></div><div><dt>下次预计</dt><dd>{nextCheck ? formatTime(nextCheck) : '等待首次检测'}</dd></div></dl></section>
-        <section className="panel quick-links"><header><h2>常用操作</h2></header><button onClick={() => onNavigate('dns')}><Globe2 size={17} /><span><strong>管理 DNS</strong><small>编辑 Cloudflare 解析记录</small></span><ArrowRight size={15} /></button><button onClick={() => onNavigate('settings')}><Settings2 size={17} /><span><strong>调整同步设置</strong><small>域名、频率与公网 IP 来源</small></span><ArrowRight size={15} /></button></section>
-      </aside>
-    </div>
-    <div className="overview-footnote"><ShieldCheck size={14} />凭据仅保存在本地服务中，面板不会展示已保存的 Cloudflare Token。</div>
-  </main>;
+      <div className="overview-columns">
+        <section className="panel domain-panel">
+          <header className="panel-header">
+            <div>
+              <Activity size={18} />
+              <h2>同步域名</h2>
+            </div>
+            <button className="text-button" onClick={() => onNavigate('sync')}>
+              查看全部
+              <ArrowRight size={15} />
+            </button>
+          </header>
+          {preview.length ? (
+            <>
+              <div className="domain-line domain-head">
+                <span>域名</span>
+                <span>解析地址</span>
+                <span>同步状态</span>
+              </div>
+              {preview.slice(0, 5).map((record) => (
+                <div className="domain-line" key={record.name}>
+                  <div className="domain-name">
+                    <strong>{record.name}</strong>
+                    <CopyButton value={record.name} notify={notify} />
+                  </div>
+                  <span className="mono">{record.details?.content ?? '—'}</span>
+                  <StatusPill {...recordState(record, running)} />
+                </div>
+              ))}
+            </>
+          ) : (
+            <div className="records-empty">
+              <Globe2 size={28} />
+              <h3>暂无同步域名</h3>
+              <p>
+                {configured
+                  ? '在服务设置中添加需要同步的域名。'
+                  : '连接 Cloudflare 后，域名和解析地址将显示在这里。'}
+              </p>
+            </div>
+          )}
+          <footer className="records-panel-footer">
+            <span>
+              共 {counts.all} 个域名{counts.warning > 0 && ' · 异常优先'}
+            </span>
+            <button className="text-button" onClick={() => onNavigate('dns')}>
+              管理 DNS 记录
+              <ArrowRight size={14} />
+            </button>
+          </footer>
+        </section>
+        <SyncHistory token={token} checkedAt={last} onUnauthorized={onUnauthorized} compact />
+      </div>
+    </main>
+  );
 }
 
-function Metric({ icon: Icon, label, value, detail, mono = false }: { icon: typeof Globe2; label: string; value: string; detail: string; mono?: boolean }) {
-  return <article className="panel metric-card"><div className="metric-top"><span className="metric-icon"><Icon size={17} /></span><span className="metric-label">{label}</span></div><strong className={`metric-value ${mono ? 'mono' : ''}`} title={value}>{value}</strong><span className="metric-detail">{detail}</span></article>;
+function Metric({
+  icon: Icon,
+  tone,
+  label,
+  value,
+  unit,
+}: {
+  icon: LucideIcon;
+  tone: string;
+  label: string;
+  value: string | number;
+  unit?: string;
+}) {
+  return (
+    <div className="metric">
+      <span className={`metric-icon tone-${tone}`}>
+        <Icon size={20} />
+      </span>
+      <div>
+        <span>{label}</span>
+        <strong>
+          {value}
+          {unit && <small>{unit}</small>}
+        </strong>
+      </div>
+    </div>
+  );
 }
