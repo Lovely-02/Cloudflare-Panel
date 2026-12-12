@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.3](https://github.com/Lovely-02/Cloudflare-Panel/compare/v0.2.2...v0.2.3) (2026-12-12)
+
+
+### 🐛 Bug 修复
+
+* 完善浏览器会话恢复与退出 ([7539f1e](https://github.com/Lovely-02/Cloudflare-Panel/commit/7539f1e667ed807e283da6098e831c1d043173ca))
+* 显示 DDNS 记录的实际解析地址与配置 ([9d98f84](https://github.com/Lovely-02/Cloudflare-Panel/commit/9d98f84ab4896a842dc4b13814a420c8e1a6576a))
+
+
+### ⚡ 性能优化
+
+* 重构管理面板并优化页面加载和同步历史写入 ([5ad8b5b](https://github.com/Lovely-02/Cloudflare-Panel/commit/5ad8b5bf437b83ba1f3d28923d83802ce7a9ce3e))
+
 ## [0.2.2](https://github.com/Lovely-02/Cloudflare-Panel/compare/v0.2.1...v0.2.2) (2026-12-05)
 
 
