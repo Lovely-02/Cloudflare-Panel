@@ -33,7 +33,10 @@ jobs:
   build:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write
     strategy:
+      fail-fast: false
       matrix:
         include:
           - runner: windows-latest
@@ -79,30 +82,14 @@ jobs:
             ./CHANGELOG.md
           outPath: ${{ env.APP_NAME }}-${{ matrix.target }}.tar.gz
 
-      - name: 上传构建产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: '${{ env.APP_NAME }}-${{ matrix.target }}'
-          path: ${{ env.APP_NAME }}-${{ matrix.target }}.tar.gz
-
-  release:
-    needs: [release-please, build]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: 💾 下载可执行文件归档
-        uses: actions/download-artifact@v4
-        with:
-          pattern: '${{ env.APP_NAME }}-*'
-          path: artifacts
-          merge-multiple: true
-
-      - name: 📤 上传 Release 产物
+      - name: 📤 上传当前平台的压缩包到 GitHub Release
+        if: needs.release-please.outputs.release_created == 'true' && needs.release-please.outputs.tag_name != ''
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.release-please.outputs.tag_name }}
-        run: gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$RELEASE_TAG" artifacts/*.tar.gz
+          ASSET: ${{ env.APP_NAME }}-${{ matrix.target }}.tar.gz
+        run: gh release upload --repo "$GITHUB_REPOSITORY" --clobber -- "$RELEASE_TAG" "$ASSET"
 
   docker-amd64:
     name: 🐳 构建 AMD64 镜像
