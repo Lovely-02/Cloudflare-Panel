@@ -36,8 +36,6 @@ Windows 将命令中的 `./cloudflare-panel` 换成 `.\cloudflare-panel.exe`。
 安装 Rust 1.99 和 Node.js 24，在仓库目录运行：
 
 ```sh
-npm --prefix web ci
-npm --prefix web run build
 cargo run --locked --release
 ```
 
@@ -49,11 +47,12 @@ cargo run --locked --release
 
 前端页面在 `web/src/pages`，通用组件、状态逻辑和样式分别在 `components`、`hooks` 和 `styles`。后端从 `src/main.rs` 启动，路由在 `server.rs`，会话和配置接口分别在 `session_api.rs`、`settings_api.rs`，同步调度和历史存储分别在 `sync_service.rs`、`history.rs`。
 
-安装依赖后，可在仓库根目录运行以下检查。发布版会内嵌 `web/dist`，改动前端后需先构建网页，再运行 `cargo build --locked --release`。
+在仓库根目录运行 `cargo build` 即可构建整个项目，发布版使用 `cargo build --locked --release`。首次构建或前端源码、图标、构建配置、依赖清单发生变化时，Cargo 会自动构建前端并将其嵌入可执行文件。构建前端时，如果依赖尚未安装或清单有更新，会先运行 `npm ci`。前端产物保存在 Cargo 的构建目录中，与手动构建的 `web/dist` 相互独立。
+
+构建后可在仓库根目录运行以下检查。
 
 ```sh
 npm --prefix web test
-npm --prefix web run build
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked

@@ -66,11 +66,11 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
-      - run: npm --prefix web ci
-      - run: npm --prefix web run build
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
       - name: 🛠️ 构建项目
-        run: cargo build --release --bin ${{ env.APP_NAME }} --target ${{ matrix.target }}
+        run: cargo build --release --locked --bin ${{ env.APP_NAME }} --target ${{ matrix.target }}
 
       - name: 创建存档文件
         uses: a7ul/tar-action@v1.2.0

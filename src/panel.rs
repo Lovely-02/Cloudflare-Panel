@@ -7,7 +7,7 @@ use axum::{
 use rust_embed::RustEmbed;
 
 #[derive(RustEmbed)]
-#[folder = "web/dist/"]
+#[folder = "$OUT_DIR/web/"]
 struct Panel;
 
 pub async fn index() -> Response {
