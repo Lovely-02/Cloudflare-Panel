@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.4](https://github.com/Lovely-02/Cloudflare-Panel/compare/v0.2.3...v0.2.4) (2026-12-27)
+
+
+### 🏗️ 构建/打包
+
+* 使用 Cargo 自动构建并嵌入前端资源 ([a5c6836](https://github.com/Lovely-02/Cloudflare-Panel/commit/a5c6836220672eace5a697a756eabe023e4cbbc0))
+
+
+### 🤖 CI/CD 配置
+
+* 各平台构建产物直接上传至 GitHub Release，移除 Artifact 中转 ([96e04ae](https://github.com/Lovely-02/Cloudflare-Panel/commit/96e04ae3ba5c53b82dd198e043cd41a9b1c53803))
+
 ## [0.2.3](https://github.com/Lovely-02/Cloudflare-Panel/compare/v0.2.2...v0.2.3) (2026-12-12)
 
 
